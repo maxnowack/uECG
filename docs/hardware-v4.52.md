@@ -1,0 +1,261 @@
+# uECG Board v4.52: Analyse, Fixes und offene Punkte
+
+Stand: 15.12.2026. Diese Notizen fassen zusammen, was beim Durchsehen von Board v4.52, Bootloader und Firmware herausgekommen ist: was geändert wurde, was noch offen ist und wie man flasht oder den alten Stand wiederherstellt.
+
+## Inhalt
+
+1. [Beteiligte Repos und Pfade](#1-beteiligte-repos-und-pfade)
+2. [Welches Board ist das?](#2-welches-board-ist-das)
+3. [Stromversorgung, Ein/Aus und Laden](#3-stromversorgung-einaus-und-laden)
+4. [Das Ein/Aus-Problem und der Bootloader-Fix](#4-das-einaus-problem-und-der-bootloader-fix)
+5. [Firmware-Änderungen](#5-firmware-änderungen)
+6. [Bauen, Flashen, Sichern, Wiederherstellen](#6-bauen-flashen-sichern-wiederherstellen)
+7. [Änderungen am KiCad-Design](#7-änderungen-am-kicad-design)
+8. [Offene Punkte und bekannte Probleme](#8-offene-punkte-und-bekannte-probleme)
+9. [Board-Ansichten und Messpunkte](#9-board-ansichten-und-messpunkte)
+
+---
+
+## 1. Beteiligte Repos und Pfade
+
+| Was | Pfad | Herkunft |
+|---|---|---|
+| Firmware (App) | `~/code/uECG/uECG_v5` | Fork `maxnowack/uECG` von `ultimaterobotics/uECG` |
+| Mikro-SDK | `~/code/uECG/urf_lib` | `ultimaterobotics/urf_lib` |
+| Bootloader | `~/code/uECG_bootloader/ultimate_bootloader_wBLE` | Klon von `ultimaterobotics/uECG_bootloader`. `urf_lib` ist ein Symlink auf `../uECG/urf_lib` |
+| PCB (KiCad) | `~/code/uECG_pcb/uECG_v4_52_lsm_tlv` | Klon von `ultimaterobotics/uECG_pcb` |
+| Flash-Sicherung | `~/code/uECG/flash_backup/` | Ausgelesen am 15.12.2026, vor dem ersten Flashen |
+
+Speicheraufteilung im nRF52832 (512 KB Flash):
+
+- `0x0000–0x3FFF`: Bootloader (16 KB)
+- ab `0x4000`: App (`uECG5.hex`)
+
+## 2. Welches Board ist das?
+
+Die Dateien in `uECG_v4_52_lsm_tlv` sind das offizielle Design v4.52 von Ultimate Robotics. So erkennt man das Board:
+
+- Auf der **Rückseite** steht „v 4.52“ und „uECG“, dazu das Ultimate-Robotics-Logo.
+- Neben der rechten Elektrode sitzen zwei Opamps im SOT-23-5-Gehäuse (U8/U9, TLV271). In v4.5 war dort ein AD8606 mit 8 Beinchen.
+- Der Bewegungssensor U7 ist ein **LSM6DS3TR-C** (in v4.5 ein BMI160).
+- Neben der USB-Buchse liegen Gold-Pads mit Aufdruck „BAT+“ und „GND“.
+
+Das Changelog gegenüber v4.5 steht in `uECG_pcb/README.md`.
+
+## 3. Stromversorgung, Ein/Aus und Laden
+
+```
+Akku (BAT+ / J5) ── F1 (PTC 0,25 A) ──┬── TP4054 (U4, Lader)
+                                      └── SW2 (Schiebeschalter) ── +4V
++4V ── IC3 (SiP32510, Lastschalter) ── +BATT ──┬── U6 XC6206 3,3 V → +3V3 (nRF, IMU, Digital)
+                                               └── U5 XC6206 3,0 V → +3.3VADC (MCP3911 analog)
+IC3 EN ← U3 (74AHC1G32, ODER) ← SYS_ON (nRF P0.24)  oder  BT_OUT (Taster SW1 nach +4V)
+```
+
+- **SW2** ist ein harter Trennschalter für Lagerung und Versand. Er trennt den Akku von `+4V`.
+- **Einschalten:** Ein Druck auf SW1 legt `BT_OUT` auf `+4V`. Über U3 schaltet IC3 ein, und der nRF startet. Der **Bootloader** setzt sofort `SYS_ON` (P0.24) auf High. Damit hält U3 den Lastschalter IC3 auch nach dem Loslassen eingeschaltet.
+- **Ausschalten:** Die Firmware setzt `SYS_ON` auf Low. Sobald der Taster losgelassen ist, schaltet IC3 ab.
+- **Taster lesen:** `BT_OUT` geht über R17 (22 kΩ) und R21 (100 kΩ nach GND) an **P0.27**. Der Teiler hält die Spannung bei 4,2 V unter etwa 3,44 V.
+- **Akkuspannung:** R19 (200 kΩ) und R20 (100 kΩ) teilen `+BATT` im Verhältnis 1:3 auf **P0.02/AIN0**.
+
+### Laden
+
+- **Ladechip:** Der TP4054 (U4) lädt mit etwa **120 mA** (R18 = 8,2 kΩ). Er hängt direkt am Akku, **vor** SW2; Laden geht also in beiden Schalterstellungen.
+- **Grüne LED D4** (neben der USB-Buchse):
+  - **an:** Akku wird geladen,
+  - **aus bei steckendem USB:** Akku voll (4,2 V),
+  - ohne USB immer aus.
+- **Tiefentladung:** Unter etwa 2,9 V lädt der TP4054 zuerst mit einem Zehntel des Stroms vor. Die LED leuchtet dabei trotzdem.
+- Die RGB-LED D2 wird von der Firmware gesteuert und zeigt nichts zum Laden an.
+
+## 4. Das Ein/Aus-Problem und der Bootloader-Fix
+
+### Symptom
+
+Das Board blieb nur an, solange der Taster gedrückt war. Als Notlösung wurde der Taster überbrückt und die Tasterauswertung in `main.c` auskommentiert.
+
+### Ursache
+
+Der Bootloader (`uECG_bootloader`, `main.c`, `main()`) erkennt die Board-Version an **P0.22**. Er aktiviert dort einen Pull-up und liest den Pin:
+
+- **P0.22 auf GND → „v5“:** Er setzt `SYS_ON` (P0.24) sofort, der Taster liegt auf P0.27.
+- **P0.22 offen → „v4“:** Er setzt `SYS_ON` **nicht**. Den Taster sucht er auf P0.26 mit Pull-up.
+
+Bei **v4.5** liegt nRF-Pin 27 (P0.22) auf GND. Bei **v4.52 ist Pin 27 offen**; GND liegt stattdessen auf Pin 23 (P0.20) und Pin 28 (P0.23).
+
+Der Bootloader hält v4.52 deshalb für v4. Dann passiert Folgendes:
+
+1. `SYS_ON` wird nicht gesetzt. Das Board bleibt nur an, solange der Taster gedrückt ist.
+2. P0.26 ist auf v4.52 ebenfalls offen und liest wegen des Pull-ups immer „gedrückt“. Der Bootloader geht deshalb nach 5 s in den BLE-Update-Modus (blaue LED blinkt langsam) und startet die App erst nach **60 s**.
+
+### Durchgeführte Messungen (Board stromlos bzw. Taster gehalten)
+
+- Durchgang von nRF-Pin 29 (SYS_ON) zu U3 Pin 1: vorhanden. Die Vias im SYS_ON-Pfad sind also in Ordnung.
+- Mit gehaltenem Taster liegen SYS_ON bei etwa 3,3 V, U3-Ausgang und IC3-EN bei etwa Akkuspannung.
+
+Damit ist die Haltelogik in der Hardware in Ordnung; die Ursache liegt im Bootloader.
+
+### Fix (umgesetzt)
+
+In `uECG_bootloader/ultimate_bootloader_wBLE/main.c` gibt es jetzt `#define UECG_FORCE_V5`:
+
+- Die Versionserkennung wird übersprungen, `uecg_version = 5` ist fest gesetzt.
+- Der Eingangspuffer von P0.22 wird abgeschaltet, ohne Pull-up.
+- Diese Bootloader-Version ist **nur für PCB v4.5/v4.52** gedacht.
+
+**Stand:**
+
+- Gebaut: 15.216 Byte Code plus 96 Byte Daten, belegt `0x0000–0x3BD0` und passt damit in die 16 KB.
+- Am 15.12.2026 geflasht und per `verify_image` geprüft.
+- App-Bereich ab `0x4000` byteweise mit der Sicherung verglichen: unverändert.
+- **Noch nicht geprüft**, weil der Akku leer war (etwa 2,7 V): ob das Board nach kurzem Tastendruck allein an bleibt. Die Taster-Lötbrücke ist entfernt.
+
+**So testet man es:** Taster **kurz** drücken (unter 5 s). Das Board muss an bleiben, und die App zeigt ihre Farbsequenz (rot, grün, blau). Hält man den Taster länger als 5 s, geht der Bootloader absichtlich in den Update-Modus.
+
+### Alternative ohne neuen Bootloader
+
+Eine Lötbrücke zwischen nRF-Pin 27 (P0.22) und Pin 28 (GND) hat dieselbe Wirkung. Die Pins liegen nur 0,4 mm auseinander. Pin 26 (SWDIO) und Pin 29 (SYS_ON) liegen direkt daneben und dürfen nicht mitgebrückt werden. Die Lage zeigt `hardware-v4.52/versions-pin-p022.html`.
+
+## 5. Firmware-Änderungen
+
+Alle Änderungen liegen in `uECG_v5` und sind **noch nicht committet**. Die neue App ist **noch nicht geflasht**; auf dem Board läuft noch die alte App mit auskommentierter Tasterlogik.
+
+1. **Tasterlogik wieder aktiv** (`main.c`, Hauptschleife):
+   - kurz drücken (< 0,5 s) ruft `process_btn_short()` auf,
+   - mittel drücken (0,5–2 s) ruft `process_btn_long()` auf,
+   - länger als 2 s gedrückt und dann loslassen schaltet aus: LEDs aus, `board_power_off()` (SYS_ON auf Low), danach wartet die Firmware.
+   - Bleibt die Versorgung trotzdem bestehen (z. B. Taster überbrückt), startet der Watchdog das Board nach 4 s neu.
+   - **Neu:** `btn_armed`. Ein Tastendruck zählt erst, wenn der Taster seit dem Start einmal losgelassen war. Der Druck zum Einschalten kann das Board also nicht gleich wieder ausschalten.
+2. **`mcp3911.c`:** fehlendes `#include "spim_functions.h"` ergänzt (implizite Deklarationen von `spi_*`).
+3. **Unverändert, aber wichtig zu wissen:**
+   - `board_config.c` setzt die Board-Version fest auf 5. Die Pin-Erkennung über P0.22 ist dort schon auskommentiert; die App ist also nicht betroffen.
+   - **Abschaltung bei schwachem Akku:** Liegt die gemessene Akkuspannung nach mehr als 10 s Laufzeit unter **3200 mV**, blinkt die LED 20× rot, und die Firmware ruft `board_power_off()` auf (`main.c`, Akku-Update in der Hauptschleife). Mit leerem Akku schaltet sich das Board also nach etwa 10 s selbst ab. Das ist kein Fehler.
+
+## 6. Bauen, Flashen, Sichern, Wiederherstellen
+
+### Toolchain
+
+Die Homebrew-`arm-none-eabi-gcc` hat keine newlib (`stdint.h` fehlt). Gebaut wird deshalb im Container aus `uECG/docker/Dockerfile` (Ubuntu, GCC 14):
+
+```bash
+cd ~/code/uECG && podman build -t arm-none-eabi-gcc docker/
+```
+
+### Firmware bauen
+
+GCC 14 bricht bei altem Code ab (`int-conversion`, `implicit-function-declaration`). Die Kompatibilitäts-Flags werden über `OPT` übergeben; das Makefile bleibt unverändert:
+
+```bash
+cd ~/code/uECG && podman run --rm -v "$PWD":/data arm-none-eabi-gcc sh -c "cd uECG_v5 && make clean && make OPT='-O3 -Os -std=gnu17 -Wno-error=int-conversion -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types'"
+```
+
+Ergebnis: `uECG_v5/build/uECG5.hex`, Adressen `0x4000–0xCCC0`.
+
+### Bootloader bauen
+
+```bash
+cd ~/code && podman run --rm -v "$PWD":/data arm-none-eabi-gcc sh -c "cd uECG_bootloader/ultimate_bootloader_wBLE && make clean && make"
+```
+
+Ergebnis: `build/uboot_ble.hex`. Er muss unter `0x4000` bleiben.
+
+### Flashen (ST-Link V2, OpenOCD aus Homebrew, ohne `sudo`)
+
+Das Board muss eingeschaltet sein; der ST-Link versorgt es nicht.
+
+App:
+
+```bash
+openocd -f interface/stlink.cfg -f target/nrf52.cfg -c init -c "reset halt" -c "flash write_image erase uECG_v5/build/uECG5.hex" -c "verify_image uECG_v5/build/uECG5.hex" -c "reset run" -c exit
+```
+
+Bootloader (aus `ultimate_bootloader_wBLE`):
+
+```bash
+openocd -f interface/stlink.cfg -f target/nrf52.cfg -c init -c "reset halt" -c "flash write_image erase build/uboot_ble.hex" -c "verify_image build/uboot_ble.hex" -c "reset run" -c exit
+```
+
+`flash write_image erase` löscht nur die Flash-Seiten, die das Image belegt. Bootloader und App überschreiben sich deshalb nicht gegenseitig.
+
+### Sicherung und Wiederherstellung
+
+In `~/code/uECG/flash_backup/` liegen:
+
+- `uecg_flash_backup_2026-12-15.bin`: kompletter Flash, 512 KB, ab `0x0`. Enthält den Original-Bootloader und die damalige App.
+- `uecg_uicr_backup_2026-12-15.bin`: UICR, 1 KB ab `0x10001000`.
+
+Den kompletten Originalzustand wiederherstellen:
+
+```bash
+openocd -f interface/stlink.cfg -f target/nrf52.cfg -c init -c "reset halt" -c "flash write_image erase flash_backup/uecg_flash_backup_2026-12-15.bin 0x0" -c "verify_image flash_backup/uecg_flash_backup_2026-12-15.bin 0x0" -c "reset run" -c exit
+```
+
+## 7. Änderungen am KiCad-Design
+
+In `uECG_pcb/uECG_v4_52_lsm_tlv`, **nicht committet**. Die Originaldateien lagen nur in einem temporären Ordner und sind nicht mehr sicher vorhanden. Der alte Stand lässt sich mit `git diff` und `git checkout` wiederherstellen.
+
+1. **Vias:** 93 von 147 Vias sind von 0,3/0,4 mm auf 0,3/0,5 mm vergrößert; JLCPCB verlangt bei 2 Lagen mindestens 0,5 mm. **54 Vias bleiben bei 0,4 mm**, weil dort kein Platz ist. Sie liegen vor allem am ADC-Eingang (x 104–122, y 92–98) und um U8/U9 (x 127–132, y 102–106) und müssen für JLCPCB von Hand neu geroutet werden. Die Netzklasse steht jetzt auf 0,5 mm.
+2. **Net-Tie GC1 (GND/GNDA):** Der Footprint heißt jetzt `NetTie_0R_SHUNT` und hat die Pad-Gruppe „1, 2“ und Attribut SMD. Die DRC-Fehler für Kurzschluss, Abstand und Lötstopp-Brücke sind damit weg.
+3. **R24, 100 kΩ, SYS_ON nach GND:** im Schaltplan und auf dem Board bei (114,9 / 98,3) direkt auf der SYS_ON-Leiterbahn. Er macht das Abschalten robuster. Die Ursache des Ein/Aus-Problems war er nicht; die lag im Bootloader.
+4. **Format:** Das Board ist im KiCad-6-Format geblieben (bearbeitet als Text). KiCad 10 öffnet es ohne Probleme.
+
+Stand nach den Änderungen:
+
+- **ERC:** keine neuen Fehler. Die 32 alten „Fehler“ sind fehlende No-Connect-Flags und PWR_FLAGs.
+- **DRC:** keine offenen Verbindungen. Weiterhin offen:
+  - 4× Thermal mit nur einem Steg,
+  - 2× Abstand Pad zu Bohrung an J2,
+  - Courtyard-Überlappung D1/C9,
+  - J2 ist als SMD markiert, hat aber Bohrungen.
+
+**Für die nächste Revision fehlt noch:** nRF-Pin 27 (P0.22) auf GND legen, wie bei v4.5. Dann läuft auch der Original-Bootloader wieder richtig.
+
+## 8. Offene Punkte und bekannte Probleme
+
+### Hardware und Design
+
+- [ ] P0.22 auf GND legen (siehe oben).
+- [ ] Die 54 kleinen Vias neu routen, falls bei JLCPCB bestellt wird.
+- [ ] Die Werte von R11–R14 enthalten ein **kyrillisches „М“** („10М“). Durch ein lateinisches M ersetzen, sonst scheitert der Abgleich der Stückliste.
+- [ ] No-Connect-Flags und PWR_FLAGs setzen, damit der ERC sauber ist.
+- [ ] Die Labels `CH0-` und `CH1-` hängen am selben Netz. Prüfen, ob das gewollt ist.
+- Geprüft und in Ordnung:
+  - Pinbelegungen von SiP32510, TLV271, XC6206, 74AHC1G32 und TP4054,
+  - Footprint des LSM6DS3,
+  - nRF-Beschaltung (DC/DC 10 µH + 15 nH, DEC-Kondensatoren, Quarz mit 12 pF, Antennenanpassung),
+  - Schaltplan und Board stimmen Pin für Pin überein.
+
+### Firmware
+
+- [ ] **Treiber für den LSM6DS3TR-C fehlt.** Die Firmware initialisiert einen BMI160 (`bmi160.c`), auf v4.52 sitzt aber ein LSM6DS3TR-C. Die Pins passen: CS auf P0.11, INT auf P0.10, gemeinsamer SPI-Bus.
+- [ ] **I2C im LSM6DS3 abschalten:** In `CTRL4_C` muss `I2C_disable` gesetzt werden. Sonst wertet der Sensor den SPI-Verkehr zum MCP3911 auf SCLK und COPI als I2C aus und kann COPI auf Low ziehen.
+- [ ] Neue App mit Tasterlogik flashen und testen (siehe Abschnitt 5).
+
+### EKG-Artefakte bei Berührung (Analyse, noch nichts umgesetzt)
+
+Beobachtung: Schon leichte Berührung des Geräts erzeugt Ausschläge im EKG, und die Genauigkeit schwankt stark.
+
+Wahrscheinliche Ursachen:
+
+1. **Die Verstärkung ist sehr hoch.** Der MCP3911 läuft mit Verstärkung 32 (`mcp.gain = 0b101` in `mcp3911_init`). Der Messbereich ist damit nur etwa ±15 mV, und jede Verschiebung des Hautkontakts bringt den ADC an den Anschlag.
+2. **CH0+ hat keine DC-Vorspannung.** Nach dem Koppelkondensator C6 (10 µF) hängt CH0+ nur an den Leckströmen der Dioden in D1 (BAV99). Nach einem Sprung kehrt die Grundlinie deshalb sehr langsam zurück.
+3. **Zwei-Elektroden-Aufbau mit unsymmetrischen Eingängen.** E+ geht hochohmig auf den Puffer U9, E− über 100 kΩ auf die Vorspannung von U8. Gleichtaktstörungen, etwa wenn man das Gerät anfasst, werden dadurch zum Teil als Differenzsignal gemessen.
+
+Was ohne neues Board möglich ist:
+
+- Verstärkung auf 4–8 senken und dafür die Überabtastung (OSR) erhöhen.
+- Einen steileren digitalen Hochpass bei etwa 0,5 Hz einsetzen.
+- Erkennen, wenn der ADC am Anschlag ist oder das DC-Signal auf CH1 springt, und in dieser Zeit keine Herzschläge zählen.
+- Mit dem LSM6DS3-Treiber zusätzlich Bewegungen erkennen und Herzschläge bei Bewegung verwerfen.
+
+Für eine neue Board-Revision: einen Widerstand von etwa 10 MΩ von CH0+ nach CH0− als DC-Pfad vorsehen.
+
+## 9. Board-Ansichten und Messpunkte
+
+In `hardware-v4.52/`:
+
+- `board-top-render.png`: fotorealistische Draufsicht auf die Bestückungsseite (aus KiCad gerendert, Originalstand ohne R24).
+- `versions-pin-p022.html`: Lage von nRF-Pin 27 (P0.22) und Pin 28 (GND) für die alternative Lötbrücke.
+- `sys-on-messpunkte.html`: Messpunkte für die Ein/Aus-Diagnose (U3 Pin 1, Punkt X auf der SYS_ON-Leiterbahn, U3 Pin 4, IC3 EN, GND-Pad), dazu der Weg für eine Drahtbrücke.
+
+Die HTML-Dateien enthalten die Bilder eingebettet und lassen sich direkt im Browser öffnen.

@@ -238,41 +238,50 @@ int main(void)
 		uint32_t ms = millis();
 
 
-		// if(board_read_button())
-		// {
-		// 	dev_state.led_overriden = 1;
-		// 	if(!dev_state.btn_pressed)
-		// 	{
-		// 		dev_state.btn_pressed = 1;
-		// 		dev_state.btn_on_time = ms;
-		// 	}
-		// 	if(ms - dev_state.btn_on_time > 25 && ms - dev_state.btn_on_time < 500)
-		// 		leds_set(0, 0, 255);
-		// 	if(ms - dev_state.btn_on_time > 500 && ms - dev_state.btn_on_time < 2000)
-		// 		leds_set(0, 255, 0);
-		// 	if(ms - dev_state.btn_on_time > 2000)
-		// 		leds_set(255, 0, 0);
-		// }
-		// else
-		// {
-		// 	dev_state.led_overriden = 0;
-		// 	if(dev_state.btn_pressed)
-		// 	{
-		// 		dev_state.btn_pressed = 0;
-		// 		uint32_t btn_time = ms - dev_state.btn_on_time;
-		// 		if(btn_time > 25) //ignore too short presses - noise
-		// 		{
-		// 			if(btn_time < 500)
-		// 				process_btn_short();
-		// 			else if(btn_time < 2000)
-		// 				process_btn_long();
-		// 			else
-		// 			{
-		// 				board_power_off();
-		// 			}
-		// 		}
-		// 	}
-		// }
+		//the button that powered the board on may still be held when the main loop starts:
+		//only react to presses that begin after it was released once
+		static int btn_armed = 0;
+		if(!btn_armed)
+		{
+			if(!board_read_button()) btn_armed = 1;
+		}
+		else if(board_read_button())
+		{
+			dev_state.led_overriden = 1;
+			if(!dev_state.btn_pressed)
+			{
+				dev_state.btn_pressed = 1;
+				dev_state.btn_on_time = ms;
+			}
+			if(ms - dev_state.btn_on_time > 25 && ms - dev_state.btn_on_time < 500)
+				leds_set(0, 0, 255);
+			if(ms - dev_state.btn_on_time > 500 && ms - dev_state.btn_on_time < 2000)
+				leds_set(0, 255, 0);
+			if(ms - dev_state.btn_on_time > 2000)
+				leds_set(255, 0, 0);
+		}
+		else
+		{
+			dev_state.led_overriden = 0;
+			if(dev_state.btn_pressed)
+			{
+				dev_state.btn_pressed = 0;
+				uint32_t btn_time = ms - dev_state.btn_on_time;
+				if(btn_time > 25) //ignore too short presses - noise
+				{
+					if(btn_time < 500)
+						process_btn_short();
+					else if(btn_time < 2000)
+						process_btn_long();
+					else
+					{
+						leds_set(0, 0, 0);
+						board_power_off(); //v5: clears SYS_ON, the load switch opens now that the button is released
+						while(1); //wait for the supply to drop; if power stays (e.g. USB/bridge), the watchdog resets after 4 s
+					}
+				}
+			}
+		}
 		if(mcp3911_read())
 		{
 			process_mcp_data();

@@ -2,6 +2,7 @@
 #include "nrf.h"
 #include "board_config.h"
 #include "fft_opt.h"
+#include "spim_functions.h"
 
 MCP3911_GAIN_REG gain_reg;
 MCP3911_STATUSCOM_REG statcom_reg;
