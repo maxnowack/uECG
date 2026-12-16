@@ -1,6 +1,6 @@
 # Bedienung: Taster und LED
 
-Stand: 15.12.2026, Firmware `uECG_v5` mit `ui.c`. Das Gerät hat einen Taster und eine farbige LED. Jede Farbe hat genau eine Bedeutung.
+Stand: 16.12.2026, Firmware `uECG_v5` mit `ui.c` auf Nordics SoftDevice. Das Gerät hat einen Taster und eine farbige LED. Jede Farbe hat genau eine Bedeutung.
 
 | Farbe | Bedeutung |
 |---|---|
@@ -56,13 +56,11 @@ Statt des grünen Leuchtens zuerst rote Blinker, dann grün:
 
 Das Gerät läuft danach trotzdem weiter, nur ohne den betroffenen Teil.
 
-## Firmware-Update-Modus
+## Firmware-Update
 
-Beim Einschalten den Taster **länger als 5 s** halten: Der Bootloader startet die Bluetooth-Aktualisierung, und die LED blinkt langsam **rot** (schnell, während Daten kommen). Der Bootloader schaltet fest P0.08, und das ist auf Board v4.52 die rote LED; Rot und Blau sind dort gegenüber dem Schaltplan vertauscht (in der Firmware ausgeglichen, `board_config.c`). Nach 60 s ohne Update startet die normale Firmware.
+Ab dem Umstieg auf Nordics Bluetooth-Stack (`hardware-v4.52.md` §"Umstieg auf Nordics Stack") startet die App ein Update selbst: In der App „Sensor update available“ öffnen, den Sensor neben das Handy legen, fertig. Der Sensor wechselt dafür von allein in den Update-Modus (LED **rot**) und startet danach die neue Firmware. Den Taster braucht man dafür nicht mehr, und es gibt auch keinen Tasten-Weg in den Update-Modus.
 
-Am sichersten kommt man so in den Modus: Schiebeschalter aus und wieder an, dann den Taster drücken und halten, bis es langsam rot blinkt, und loslassen. Hält man den Taster 6 s, während das Gerät schon läuft, schaltet es aus (siehe oben).
-
-Während es rot blinkt, den Taster nicht noch einmal drücken. Ältere Bootloader wechseln dann in einen Direktfunk-Modus, den die App nicht findet. Der Bootloader ab dem 16.12.2026 kennt diesen Modus nicht mehr; er muss einmal per ST-Link geflasht werden.
+Bricht ein Update ab, läuft die bisherige Firmware weiter. Startet eine Firmware ihr Bluetooth nicht, geht sie selbst in den Update-Modus. Dann steht der Sensor in der App unter „Sensor“ als „uECG update“, und ein Tipp darauf installiert die Firmware.
 
 ## Was entfallen ist
 
