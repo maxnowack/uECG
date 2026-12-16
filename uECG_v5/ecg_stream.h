@@ -37,4 +37,9 @@ void ecg_stream_rewind(int n);
 //packets waiting to be taken
 int ecg_stream_backlog(void);
 
+//Packets dropped unsent because the ring was full, and packets taken for
+//sending (repeats after a rewind included), since start. They wrap.
+uint32_t ecg_stream_dropped(void);
+uint32_t ecg_stream_taken(void);
+
 #endif

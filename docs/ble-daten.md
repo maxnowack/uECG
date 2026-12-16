@@ -60,6 +60,10 @@ Neuere Firmware schickt das EKG an eine App, die es abonniert, mit 488 Hz: echt 
 
 Das Einstellungs-Paket (Typ 8) enthält außerdem Empfangsstärke, Verbindungsabstand, MTU und Paketlänge; die App zeigt sie unter Einstellungen → Sensor.
 
+## Funk-Diagnose (Pakettyp 10)
+
+Alle 2 s schickt die Firmware ein Paket vom Typ 10 mit Zählern seit dem Start: Verbindungs-Termine, Termine mit Paket vom Handy, davon mit CRC-Fehler, Wiederhol-Anforderungen, unbeantwortete Wiederholungen des Handys, eigene Pakete mit Inhalt, wegen vollem Puffer verworfene und zum Senden entnommene EKG-Pakete, dazu der Rückstand im Puffer. Daran sieht man, wo EKG-Pakete verloren gehen. Die App schreibt die Änderungen ins Log. Format: `uECG_v5/data_packing.c` (`pack_link_stats`).
+
 ## Firmware-Update aus der App
 
 1. In der App auf „Sensor update available“ tippen, dann auf „Start“.

@@ -19,6 +19,8 @@ static int block_len;
 static uint8_t ring[ECG_STREAM_RING][ECG_LONG_SIZE];
 static uint32_t head; //packets written so far
 static uint32_t next; //next packet to take
+static uint32_t dropped;
+static uint32_t taken;
 
 void ecg_stream_init(void)
 {
@@ -27,6 +29,8 @@ void ecg_stream_init(void)
 	block_len = 0;
 	head = 0;
 	next = 0;
+	dropped = 0;
+	taken = 0;
 }
 
 static uint32_t oldest(void)
@@ -54,7 +58,11 @@ void ecg_stream_push(int value, uint32_t pos976, uint8_t bpm)
 	uint16_t data_id = (uint16_t)(center / 2 + 1);
 	ecg_long_encode(block, ECG_LONG_FORMAT_488, data_id, bpm, ring[head % ECG_STREAM_RING]);
 	head++;
-	if(next < oldest()) next = oldest(); //full: the oldest packet is gone
+	if(next < oldest()) //full: the oldest packet is gone
+	{
+		dropped += oldest() - next;
+		next = oldest();
+	}
 }
 
 int ecg_stream_next(uint8_t *out)
@@ -63,6 +71,7 @@ int ecg_stream_next(uint8_t *out)
 	const uint8_t *p = ring[next % ECG_STREAM_RING];
 	for(int i = 0; i < ECG_LONG_SIZE; i++) out[i] = p[i];
 	next++;
+	taken++;
 	return ECG_LONG_SIZE;
 }
 
@@ -75,4 +84,14 @@ void ecg_stream_rewind(int n)
 int ecg_stream_backlog(void)
 {
 	return head - next;
+}
+
+uint32_t ecg_stream_dropped(void)
+{
+	return dropped;
+}
+
+uint32_t ecg_stream_taken(void)
+{
+	return taken;
 }

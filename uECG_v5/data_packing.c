@@ -6,6 +6,7 @@
 #include "urf_ble_peripheral.h"
 #include "urf_timer.h"
 #include "settings_store.h"
+#include "ecg_stream.h"
 
 uint8_t packet_id = 0;
 uint8_t data_packet[128];
@@ -556,8 +557,35 @@ enum
 	// 20 bytes: the runtime settings (ds_fill_status() in device_settings.h),
 	// zero-padded. Sent every 2 s and after each settings command, repeated
 	// until the stack has notified it (settings_store.c).
-	pack_settings = 8
+	pack_settings = 8,
+	// 20 bytes, diagnostics for finding where ECG packets are lost: type,
+	// format (1), then the low 16 bits of these counters since start,
+	// big-endian, in this order: connection events, events with a packet from
+	// the phone, of those with a CRC error, resend requests, repeated phone
+	// packets left unanswered, our packets with payload (ble_link_stats_t in
+	// urf_ble_peripheral.h), stream packets dropped from the full ring, stream
+	// packets taken for sending (ecg_stream.h), then the stream backlog
+	// (8 bit, capped at 255). Every 10th side packet (2 s). Receivers that do
+	// not know type 10 ignore it.
+	pack_link_stats = 10
 };
+
+static int fill_link_stats_buf(uint8_t *buf)
+{
+	const ble_link_stats_t *s = ble_get_link_stats();
+	uint32_t v[8] = {s->events, s->rx, s->crc_err, s->resend, s->old, s->tx_data,
+		ecg_stream_dropped(), ecg_stream_taken()};
+	int pp = 0;
+	buf[pp++] = 1; // format
+	for(int n = 0; n < 8; n++)
+	{
+		buf[pp++] = v[n]>>8;
+		buf[pp++] = v[n];
+	}
+	int backlog = ecg_stream_backlog();
+	buf[pp++] = backlog > 255 ? 255 : backlog;
+	return pp; // 18
+}
 
 int fill_beats_buf(uint8_t *buf)
 {
@@ -836,7 +864,12 @@ void data_prepare_ble_side()
 		return;
 	}
 	side_pack_cnt++;
-	if(side_pack_cnt % 5 == 0)
+	if(side_pack_cnt % 10 == 4) //a beats slot: they repeat the last beats anyway
+	{
+		data_ecg_ch[0] = pack_link_stats;
+		fill_link_stats_buf(data_ecg_ch+1);
+	}
+	else if(side_pack_cnt % 5 == 0)
 	{
 		data_ecg_ch[0] = pack_hrv_short;
 		fill_hrv_buf(data_ecg_ch+1);

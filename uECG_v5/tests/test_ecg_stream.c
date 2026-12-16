@@ -86,12 +86,15 @@ int main(void)
 	CHECK(id == ids[3]);
 	ecg_stream_rewind(100); //no further back than the ring holds
 	CHECK(ecg_stream_backlog() == 5);
+	CHECK(ecg_stream_taken() == 6); //five, then one after the rewind
+	CHECK(ecg_stream_dropped() == 0);
 
 	//overflow: the oldest are dropped, ids keep counting, the 16-bit id wraps
 	ecg_stream_init();
 	int total = ECG_STREAM_RING + 1000; //more than 65536 samples
 	for(pos = 0; pos < ECG_STREAM_DELAY + 2u * ECG_LONG_SAMPLES * total; pos++) ecg_stream_push(0, pos, 60);
 	CHECK(ecg_stream_backlog() == ECG_STREAM_RING);
+	CHECK(ecg_stream_dropped() == 1000);
 	ecg_stream_next(b); decode(b, v, &id);
 	uint16_t first = id, prev = id;
 	int steps_ok = 1;
