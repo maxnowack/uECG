@@ -1,5 +1,6 @@
 #include "board_config.h"
 #include "ecg_processor.h"
+#include "ecg_stream.h"
 #include "leds.h"
 #include "mcp3911.h"
 
@@ -271,6 +272,10 @@ int process_mcp_data()
 	ecg_params.unsent_data_cnt++;
 	ecg_params.skin_parameter = mcp_get_filtered_skin();
 
+	//the 488 Hz stream, on the position push_beat() uses for this sample
+	ecg_stream_push(filtered_value, ecg_params.ble_data_id * (uint32_t)r_detector.dec_l + (uint32_t)r_detector.dec_p,
+		ecg_params.BPM_momentary);
+
 	//R peak detector, it also takes care of registering RR intervals
 	r_detector_step(filtered_value);
 
@@ -361,6 +366,7 @@ void ecg_processor_init()
 		ecg_params.beat_pos[n] = 0xFFFFFFFF;
 	ecg_params.ble_buf_len = 64;
 	ecg_params.ble_buf_pos = 0;
+	ecg_stream_init();
 	ecg_params.led_enabled = 0;
 
 

@@ -12,6 +12,7 @@
 #include "urf_ble_att_process.h"
 #include "settings_store.h"
 #include "ecg_long.h"
+#include "ecg_stream.h"
 #include "device_settings.h"
 
 #include "board_config.h"
@@ -33,6 +34,8 @@ sCharacteristic battery_lvl_ch; //0x2A19
 
 sCharacteristic ecg_data_ch;
 sCharacteristic ecg_long_ch; //packet type 9 (ecg_long.h), for an app that subscribes
+static int stream_subscribed = 0; //the 488 Hz stream was being sent at the last check
+static int side_slot = 0; //10 ms slots since the last IMU/beats/HRV packet in stream mode
 sCharacteristic rr_data_ch;
 sCharacteristic hrv_data_ch;
 sCharacteristic imu_data_ch;
@@ -257,24 +260,45 @@ void radio_process_sending()
 			//being replaced reached the phone (or nobody subscribed)
 			if(!ecg_data_ch.changed)
 				settings_store_packet_sent((const uint8_t *)ecg_data_ch.value);
-			uint8_t *ch = data_get_ble_ecg_ch();
-			//ECG goes as one long packet when the app subscribed to it and the link
-			//carries it in one LL packet (workspace docs/adr/0007-long-ecg-packets.md);
-			//IMU, beats, HRV and settings stay on the ECG characteristic
-			int long_ecg = ch[0] == 1 && (ecg_long_ch.descriptor_values[0] & 1)
+			//The ECG goes as the 488 Hz stream, each packet once, when the app
+			//subscribed to the long characteristic and the link carries 64-byte
+			//packets (workspace docs/adr/0008-ecg-488hz-gapless.md); otherwise as
+			//packet type 1 at 122 Hz, the newest samples overlapping.
+			int gapless = (ecg_long_ch.descriptor_values[0] & 1)
 				&& ble_get_max_tx_octets() >= ECG_LONG_SIZE + 7 //L2CAP 4 + ATT 3
 				&& ble_get_current_MTU() >= ECG_LONG_SIZE + 3;
-			if(long_ecg)
+			if(gapless && !stream_subscribed)
 			{
-				int len = data_prepare_ble_long();
-				uint8_t *lp = data_get_ble_ecg_long();
-				for(int x = 0; x < len; x++)
-					ecg_long_ch.value[x] = lp[x];
-				ecg_long_ch.val_length = len;
-				ecg_long_ch.changed = 1;
+				//a new subscription: the packet in flight when the last connection
+				//dropped may be lost, so send the last two again (the app drops repeats)
+				ecg_stream_rewind(2);
+				ecg_long_ch.changed = 0;
+			}
+			stream_subscribed = gapless;
+			if(gapless)
+			{
+				//changed is cleared once the packet is in a link layer PDU, which the
+				//link layer sends until the phone acknowledges it
+				if(!ecg_long_ch.changed && ecg_stream_next((uint8_t *)ecg_long_ch.value))
+				{
+					ecg_long_ch.val_length = ECG_LONG_SIZE;
+					ecg_long_ch.changed = 1;
+				}
+				//IMU, beats, HRV and settings: one packet per 200 ms (data_prepare_ble_side)
+				if(++side_slot >= 20 || settings_store_status_pending())
+				{
+					side_slot = 0;
+					data_prepare_ble_side();
+					uint8_t *ch = data_get_ble_ecg_ch();
+					for(int x = 0; x < pack_size; x++)
+						ecg_data_ch.value[x] = ch[x];
+					if(ecg_data_ch.descriptor_values[0] > 0)
+						ecg_data_ch.changed = 1;
+				}
 			}
 			else
 			{
+				uint8_t *ch = data_get_ble_ecg_ch();
 				for(int x = 0; x < pack_size; x++)
 					ecg_data_ch.value[x] = ch[x];
 				if(ecg_data_ch.descriptor_values[0] > 0)

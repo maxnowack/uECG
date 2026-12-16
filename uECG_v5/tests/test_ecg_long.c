@@ -33,7 +33,7 @@ int main(void)
 	uint8_t b[ECG_LONG_SIZE];
 
 	vector(s);
-	CHECK(ecg_long_encode(s, 0xBEEF, 72, b) == ECG_LONG_SIZE);
+	CHECK(ecg_long_encode(s, ECG_LONG_FORMAT, 0xBEEF, 72, b) == ECG_LONG_SIZE);
 	CHECK(b[0] == 9 && b[1] == 1 && b[2] == 0xBE && b[3] == 0xEF && b[7] == ECG_LONG_SAMPLES && b[56] == 72);
 	CHECK(decode(b, v) == ECG_LONG_SAMPLES);
 	int scale = scale_of_code(b[4]);
@@ -47,14 +47,14 @@ int main(void)
 
 	//scale 1 is lossless
 	for(int i = 0; i < ECG_LONG_SAMPLES; i++) s[i] = 300 + (i * 37) % 100 - 50;
-	ecg_long_encode(s, 1, 0, b);
+	ecg_long_encode(s, ECG_LONG_FORMAT, 1, 0, b);
 	CHECK(b[4] == 1);
 	decode(b, v);
 	for(int i = 0; i < ECG_LONG_SAMPLES; i++) CHECK(v[i] == s[i]);
 
 	//very large deltas use the coarse codes and still do not drift
 	for(int i = 0; i < ECG_LONG_SAMPLES; i++) s[i] = (i % 2) ? 30000 : -30000;
-	ecg_long_encode(s, 1, 0, b);
+	ecg_long_encode(s, ECG_LONG_FORMAT, 1, 0, b);
 	CHECK(b[4] > 100);
 	scale = scale_of_code(b[4]);
 	decode(b, v);

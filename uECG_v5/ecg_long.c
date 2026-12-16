@@ -5,7 +5,7 @@ static int scale_of_code(int code)
 	return code <= 100 ? code : 100 + (code - 100) * 4;
 }
 
-int ecg_long_encode(const int *samples, uint16_t data_id, uint8_t bpm, uint8_t *out)
+int ecg_long_encode(const int *samples, uint8_t format, uint16_t data_id, uint8_t bpm, uint8_t *out)
 {
 	int n = ECG_LONG_SAMPLES;
 	int max_dv = 0;
@@ -28,7 +28,7 @@ int ecg_long_encode(const int *samples, uint16_t data_id, uint8_t bpm, uint8_t *
 
 	int p = 0;
 	out[p++] = ECG_LONG_TYPE;
-	out[p++] = ECG_LONG_FORMAT;
+	out[p++] = format;
 	out[p++] = data_id >> 8;
 	out[p++] = data_id;
 	out[p++] = code;

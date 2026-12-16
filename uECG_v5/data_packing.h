@@ -10,8 +10,7 @@ uint8_t *data_get_packet_r64();
 uint8_t *data_get_packet_ble_adv();
 
 uint8_t *data_get_ble_ecg_ch();
-int data_prepare_ble_long();
-uint8_t *data_get_ble_ecg_long();
+void data_prepare_ble_side();
 uint8_t *data_get_ble_rr_ch();
 uint8_t *data_get_ble_hrv_ch();
 uint8_t *data_get_ble_imu_ch();

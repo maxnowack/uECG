@@ -21,6 +21,7 @@ SRC_FILES += \
   $(PROJ_DIR)/data_packing.c \
   $(PROJ_DIR)/device_settings.c \
   $(PROJ_DIR)/ecg_long.c \
+  $(PROJ_DIR)/ecg_stream.c \
   $(PROJ_DIR)/settings_store.c \
   $(PROJ_DIR)/r_detector.c \
   $(PROJ_DIR)/ecg_processor.c \
@@ -88,6 +89,9 @@ ASMFLAGS += -DCONFIG_GPIO_AS_PINRESET
 ASMFLAGS += -DNRF52
 ASMFLAGS += -DNRF52832_XXAA
 ASMFLAGS += -DNRF52_PAN_74
+# Heap: only newlib's stdio could allocate (sprintf into strings does not);
+# the 16 KB default left no room for the 488 Hz packet ring (ecg_stream.h)
+ASMFLAGS += -D__HEAP_SIZE=2048
 
 # Linker flags
 LDFLAGS += $(OPT)
@@ -126,3 +130,5 @@ test:
 	$(OUTPUT_DIRECTORY)/host-tests/test_device_settings
 	$(HOST_CC) -std=c17 -Wall -Wextra -Werror -o $(OUTPUT_DIRECTORY)/host-tests/test_ecg_long tests/test_ecg_long.c ecg_long.c
 	$(OUTPUT_DIRECTORY)/host-tests/test_ecg_long
+	$(HOST_CC) -std=c17 -Wall -Wextra -Werror -o $(OUTPUT_DIRECTORY)/host-tests/test_ecg_stream tests/test_ecg_stream.c ecg_stream.c ecg_long.c -lm
+	$(OUTPUT_DIRECTORY)/host-tests/test_ecg_stream

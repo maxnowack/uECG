@@ -6,7 +6,6 @@
 #include "urf_ble_peripheral.h"
 #include "urf_timer.h"
 #include "settings_store.h"
-#include "ecg_long.h"
 
 uint8_t packet_id = 0;
 uint8_t data_packet[128];
@@ -823,26 +822,35 @@ uint8_t *data_get_ble_ecg_ch()
 	return data_ecg_ch;
 }
 
-uint8_t data_ecg_long[ECG_LONG_SIZE];
-
-//The newest ECG_LONG_SAMPLES samples as packet type 9 (ecg_long.h);
-//returns its length.
-int data_prepare_ble_long()
+//The packets beside the ECG while the ECG goes as the 488 Hz stream
+//(ecg_stream.h): settings when pending, else IMU, beats, IMU, beats, HRV.
+//The caller paces them (radio_functions.c), so they take few connection
+//events from the stream.
+int side_pack_cnt = 0;
+void data_prepare_ble_side()
 {
-	int samples[ECG_LONG_SAMPLES];
-	int pos = ecg_params.ble_buf_pos - ECG_LONG_SAMPLES;
-	if(pos < 0) pos += ecg_params.ble_buf_len;
-	for(int n = 0; n < ECG_LONG_SAMPLES; n++)
+	for(int x = 0; x < 20; x++) data_ecg_ch[x] = 0;
+	if(settings_store_status_pending())
 	{
-		samples[n] = ecg_params.data_buffer_ble[pos];
-		if(++pos >= ecg_params.ble_buf_len) pos = 0;
+		settings_store_fill_status(data_ecg_ch);
+		return;
 	}
-	return ecg_long_encode(samples, ecg_params.ble_data_id, ecg_params.BPM_momentary, data_ecg_long);
-}
-
-uint8_t *data_get_ble_ecg_long()
-{
-	return data_ecg_long;
+	side_pack_cnt++;
+	if(side_pack_cnt % 5 == 0)
+	{
+		data_ecg_ch[0] = pack_hrv_short;
+		fill_hrv_buf(data_ecg_ch+1);
+	}
+	else if(side_pack_cnt % 2)
+	{
+		data_ecg_ch[0] = pack_imu_rr_short;
+		fill_imu_rr_buf(data_ecg_ch+1);
+	}
+	else
+	{
+		data_ecg_ch[0] = pack_beats_short;
+		fill_beats_buf(data_ecg_ch+1);
+	}
 }
 uint8_t *data_get_ble_rr_ch()
 {

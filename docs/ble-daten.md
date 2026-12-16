@@ -54,9 +54,9 @@ Das Paket enthält auch die Build-ID der Firmware (die ersten 8 Hex-Ziffern des 
 
 Das Byte-Format steht in `uECG_v5/device_settings.h`; die Tests dazu laufen mit `make test` in `uECG_v5/`.
 
-## Lange EKG-Pakete (Pakettyp 9)
+## EKG mit 488 Hz ohne Lücken (Pakettyp 9)
 
-Neuere Firmware schickt das EKG an eine App, die es abonniert, als langes Paket: 49 Werte in 57 Byte auf der Characteristic `FC7A850D-C1A5-F61F-0DA7-9995621FBD01`. Ein Paket überbrückt damit etwa 400 ms Funkloch statt 100 ms. Das geht nur, wenn das Handy 64-Byte-Pakete erlaubt; sonst kommen die kurzen Pakete wie bisher. Das Skript wertet nur die kurzen aus. Format: `uECG_v5/ecg_long.h`, Tests mit `make test`.
+Neuere Firmware schickt das EKG an eine App, die es abonniert, mit 488 Hz: echt tiefpassgefiltert (flach bis 150 Hz), ohne eingesetzte Spitzenwerte. Je 49 Werte bilden ein Paket von 57 Byte auf der Characteristic `FC7A850D-C1A5-F61F-0DA7-9995621FBD01` (Format 2). Jedes Paket wird genau einmal gesendet. Ein Puffer im Sensor hält 36 s; nach einem Abbruch holt der Sensor nach, verloren geht nur, was länger als 36 s nicht ankam. Das geht nur, wenn das Handy 64-Byte-Pakete erlaubt; sonst kommen die kurzen 122-Hz-Pakete wie bisher. Das Skript wertet nur die kurzen aus. Format: `uECG_v5/ecg_long.h` und `uECG_v5/ecg_stream.h`, Tests mit `make test`.
 
 Das Einstellungs-Paket (Typ 8) enthält außerdem Empfangsstärke, Verbindungsabstand, MTU und Paketlänge; die App zeigt sie unter Einstellungen → Sensor.
 
@@ -71,6 +71,6 @@ Danach startet der Sensor die neue Firmware, und die App meldet die neue Version
 
 ## Grenzen
 
-- **Nur 122 Hz.** Über BLE schickt die Firmware das EKG auf 1/8 heruntergerechnet (976,6 Hz → 122 Hz, R-Zacken bleiben als Spitzenwert erhalten). Für die volle Rate müsste die Firmware ein anderes Paketformat senden.
+- **Das Skript liest nur 122 Hz.** Die kurzen Pakete tragen das EKG auf 1/8 heruntergerechnet (976,6 Hz → 122 Hz, R-Zacken bleiben als Spitzenwert erhalten). 488 Hz kommen nur in Pakettyp 9, den das Skript nicht abonniert.
 - **Verlustbehaftet.** Ein Paket enthält 13 Werte als gerundete Differenzen zu einem exakten Startwert. Bei steilen Flanken weicht ein Wert um einige Einheiten ab. Weil sich die Pakete überlappen, nimmt das Skript für jeden Wert die genaueste Fassung (simuliert: mittlere Abweichung 1,8 Einheiten, höchstens 46 bei einem Sprung von 3.000).
 - Das Format steht in `uECG_v5/data_packing.c` (`data_prepare_ble_conn`, `fill_imu_rr_buf`, `fill_hrv_buf`, `fill_beats_buf`).
