@@ -20,11 +20,11 @@ Stand: 15.12.2026. Diese Notizen fassen zusammen, was beim Durchsehen von Board 
 
 | Was | Pfad | Herkunft |
 |---|---|---|
-| Firmware (App) | `~/code/uECG/uECG_v5` | Fork `maxnowack/uECG` von `ultimaterobotics/uECG` |
-| Mikro-SDK | `~/code/uECG/urf_lib` | `ultimaterobotics/urf_lib` |
-| Bootloader | `~/code/uECG_bootloader/ultimate_bootloader_wBLE` | Klon von `ultimaterobotics/uECG_bootloader`. `urf_lib` ist ein Symlink auf `../uECG/urf_lib` |
-| PCB (KiCad) | `~/code/uECG_pcb/uECG_v4_52_lsm_tlv` | Klon von `ultimaterobotics/uECG_pcb` |
-| Flash-Sicherung | `~/code/uECG/flash_backup/` | Ausgelesen am 15.12.2026, vor dem ersten Flashen |
+| Firmware (App) | `~/code/sicksinus-suite/uECG/uECG_v5` | Fork `maxnowack/uECG` von `ultimaterobotics/uECG` |
+| Mikro-SDK | `~/code/sicksinus-suite/uECG/urf_lib` | `ultimaterobotics/urf_lib` |
+| Bootloader | `~/code/sicksinus-suite/uECG_bootloader/ultimate_bootloader_wBLE` | Klon von `ultimaterobotics/uECG_bootloader`. `urf_lib` ist ein Symlink auf `../uECG/urf_lib` |
+| PCB (KiCad) | `~/code/sicksinus-suite/uECG_pcb/uECG_v4_52_lsm_tlv` | Klon von `ultimaterobotics/uECG_pcb` |
+| Flash-Sicherung | `~/code/sicksinus-suite/uECG/flash_backup/` | Ausgelesen am 15.12.2026, vor dem ersten Flashen |
 
 Speicheraufteilung im nRF52832 (512 KB Flash):
 
@@ -138,7 +138,7 @@ Alle Änderungen liegen in `uECG_v5` und sind **noch nicht committet**. Die neue
 Die Homebrew-`arm-none-eabi-gcc` hat keine newlib (`stdint.h` fehlt). Gebaut wird deshalb im Container aus `uECG/docker/Dockerfile` (Ubuntu, GCC 14):
 
 ```bash
-cd ~/code/uECG && podman build -t arm-none-eabi-gcc docker/
+cd ~/code/sicksinus-suite/uECG && podman build -t arm-none-eabi-gcc docker/
 ```
 
 ### Firmware bauen
@@ -146,7 +146,7 @@ cd ~/code/uECG && podman build -t arm-none-eabi-gcc docker/
 GCC 14 bricht bei altem Code ab (`int-conversion`, `implicit-function-declaration`). Die Kompatibilitäts-Flags werden über `OPT` übergeben; das Makefile bleibt unverändert:
 
 ```bash
-cd ~/code/uECG && podman run --rm -v "$PWD":/data arm-none-eabi-gcc sh -c "cd uECG_v5 && make clean && make OPT='-O3 -Os -std=gnu17 -Wno-error=int-conversion -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types'"
+cd ~/code/sicksinus-suite/uECG && podman run --rm -v "$PWD":/data arm-none-eabi-gcc sh -c "cd uECG_v5 && make clean && make OPT='-O3 -Os -std=gnu17 -Wno-error=int-conversion -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types'"
 ```
 
 Ergebnis: `uECG_v5/build/uECG5.hex`, Adressen `0x4000–0xCCC0`.
@@ -179,7 +179,7 @@ openocd -f interface/stlink.cfg -f target/nrf52.cfg -c init -c "reset halt" -c "
 
 ### Sicherung und Wiederherstellung
 
-In `~/code/uECG/flash_backup/` liegen:
+In `~/code/sicksinus-suite/uECG/flash_backup/` liegen:
 
 - `uecg_flash_backup_2026-12-15.bin`: kompletter Flash, 512 KB, ab `0x0`. Enthält den Original-Bootloader und die damalige App.
 - `uecg_uicr_backup_2026-12-15.bin`: UICR, 1 KB ab `0x10001000`.
