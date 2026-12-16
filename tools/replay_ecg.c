@@ -24,7 +24,6 @@ sDeviceConfig dev_config = {
 	.led_color_g = 0,
 	.led_color_b = 0,
 	.gyro_enabled = 0,
-	.radio_mode = radio_mode_off,
 	.signal_measurement_mode = signal_measurement_ecg,
 	.power_mode = device_power_normal
 };

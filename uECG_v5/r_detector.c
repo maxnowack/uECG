@@ -228,8 +228,15 @@ void r_detector_step(float vraw)
         int time_threshold_ms = use_lemur_variant ? 60 : 150;
         if ((int)(ms - r_detector.cur_peak_time) > time_threshold_ms) {
             r_detector.prev_peak_time = r_detector.cur_peak_time;
-            r_detector.cur_peak_time  = ms;
-            push_beat(CONFIRM_DELAY_SAMP);
+            // Stamp the beat where the larger of the two paired slope lobes peaked. R_time
+            // restarts on every pairing, so stamping CONFIRM_DELAY_SAMP before confirmation
+            // put the beat on whichever lobe paired last: about 32 samples late, beat by
+            // beat, whenever the upstroke after a deep S also paired (workspace
+            // plans/SERVER_ANALYSIS.md, 2026-12-16). The larger lobe is the main QRS slope
+            // in nearly every beat; R or S amplitude would flip between beats.
+            int lobe_age = r_detector.n_peak_v >= r_detector.p_peak_v ? r_detector.dv_n_peak_time : r_detector.dv_p_peak_time;
+            r_detector.cur_peak_time  = ms - (uint32_t)(lobe_age * 1000 / 976);
+            push_beat(lobe_age);
             uint32_t RR = r_detector.cur_peak_time - r_detector.prev_peak_time;
             if (RR < 2000U && !rr_invalid) {
                 push_RR(RR);
