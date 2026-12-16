@@ -181,6 +181,20 @@ openocd -f interface/stlink.cfg -f target/nrf52.cfg -c init -c "reset halt" -c "
 
 `flash write_image erase` löscht nur die Flash-Seiten, die das Image belegt. Bootloader und App überschreiben sich deshalb nicht gegenseitig.
 
+### Umstieg auf Nordics Stack (einmal pro Sensor)
+
+Ab dem Umstieg (Workspace `plans/NORDIC_BLE_STACK.md`, ADR 0011) laufen auf dem Chip Nordics SoftDevice S132, der Secure-DFU-Bootloader aus `bootloader/` und die Firmware aus `uECG_v5/`. Danach kommen Updates nur noch aus der App, ohne Taster und ohne Kabel. Der Umstieg selbst braucht einmal den ST-Link:
+
+1. Den ST-Link anschließen (SWDIO, SWCLK, GND, 3,3 V) und den Sensor einschalten.
+2. `scripts/flash-nordic-stack.sh` ausführen. Das Skript sichert zuerst den kompletten Flash und den UICR nach `flash_backup/` (Dateinamen mit Datum und Uhrzeit). Ist die Sicherung unvollständig, bricht es ab, bevor es etwas löscht. Dann löscht es den Chip und schreibt SoftDevice und Bootloader.
+3. Die LED leuchtet rot: Der Bootloader wartet auf Firmware.
+4. In der App unter „Sensor“ erscheint „uECG update“ mit dem Hinweis, dass er auf seine Firmware wartet. Antippen: Die App spielt die Firmware auf (etwa eine Minute).
+5. Danach startet die Firmware. Der Sensor hat jetzt eine andere Bluetooth-Adresse als vorher: In der App unter „Sensor“ den uECG neu auswählen.
+
+Die Einstellungen auf dem Sensor (z. B. der Hautkanal) gehen beim Umstieg verloren und stehen wieder auf Standard, weil ihre Flash-Seite an eine andere Adresse gewandert ist.
+
+Zurück zum alten Stand: wie unten, mit der Sicherung, die das Skript angelegt hat.
+
 ### Sicherung und Wiederherstellung
 
 In `~/code/sicksinus-suite/uECG/flash_backup/` liegen:
