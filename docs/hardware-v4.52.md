@@ -21,7 +21,7 @@ Stand: 15.12.2026. Diese Notizen fassen zusammen, was beim Durchsehen von Board 
 | Was | Pfad | Herkunft |
 |---|---|---|
 | Firmware (App) | `~/code/sicksinus-suite/uECG/uECG_v5` | Fork `maxnowack/uECG` von `ultimaterobotics/uECG` |
-| Mikro-SDK | `~/code/sicksinus-suite/uECG/urf_lib` | `ultimaterobotics/urf_lib` |
+| Mikro-SDK | `~/code/sicksinus-suite/uECG/urf_lib` | Teil des Repos `maxnowack/uECG`, übernommen aus `ultimaterobotics/urf_lib` (Stand `66f96d8`) |
 | Bootloader | `~/code/sicksinus-suite/uECG_bootloader/ultimate_bootloader_wBLE` | Klon von `ultimaterobotics/uECG_bootloader`. `urf_lib` ist ein Symlink auf `../uECG/urf_lib` |
 | PCB (KiCad) | `~/code/sicksinus-suite/uECG_pcb/uECG_v4_52_lsm_tlv` | Klon von `ultimaterobotics/uECG_pcb` |
 | Flash-Sicherung | `~/code/sicksinus-suite/uECG/flash_backup/` | Ausgelesen am 15.12.2026, vor dem ersten Flashen |
