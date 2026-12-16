@@ -11,6 +11,7 @@
 #include "ble_const.h"
 #include "urf_ble_att_process.h"
 #include "settings_store.h"
+#include "ecg_long.h"
 #include "device_settings.h"
 
 #include "board_config.h"
@@ -31,6 +32,7 @@ sCharacteristic heart_rate_ch; //0x2A37
 sCharacteristic battery_lvl_ch; //0x2A19
 
 sCharacteristic ecg_data_ch;
+sCharacteristic ecg_long_ch; //packet type 9 (ecg_long.h), for an app that subscribes
 sCharacteristic rr_data_ch;
 sCharacteristic hrv_data_ch;
 sCharacteristic imu_data_ch;
@@ -256,11 +258,29 @@ void radio_process_sending()
 			if(!ecg_data_ch.changed)
 				settings_store_packet_sent((const uint8_t *)ecg_data_ch.value);
 			uint8_t *ch = data_get_ble_ecg_ch();
-			for(int x = 0; x < pack_size; x++)
-				ecg_data_ch.value[x] = ch[x];
-			if(ecg_data_ch.descriptor_values[0] > 0)
+			//ECG goes as one long packet when the app subscribed to it and the link
+			//carries it in one LL packet (workspace docs/adr/0007-long-ecg-packets.md);
+			//IMU, beats, HRV and settings stay on the ECG characteristic
+			int long_ecg = ch[0] == 1 && (ecg_long_ch.descriptor_values[0] & 1)
+				&& ble_get_max_tx_octets() >= ECG_LONG_SIZE + 7 //L2CAP 4 + ATT 3
+				&& ble_get_current_MTU() >= ECG_LONG_SIZE + 3;
+			if(long_ecg)
 			{
-				ecg_data_ch.changed = 1;
+				int len = data_prepare_ble_long();
+				uint8_t *lp = data_get_ble_ecg_long();
+				for(int x = 0; x < len; x++)
+					ecg_long_ch.value[x] = lp[x];
+				ecg_long_ch.val_length = len;
+				ecg_long_ch.changed = 1;
+			}
+			else
+			{
+				for(int x = 0; x < pack_size; x++)
+					ecg_data_ch.value[x] = ch[x];
+				if(ecg_data_ch.descriptor_values[0] > 0)
+				{
+					ecg_data_ch.changed = 1;
+				}
 			}
 		}
 	}
@@ -427,5 +447,20 @@ void radio_fill_ble_services()
 	uecg_settings_ch.properties = CHARACTERISTIC_READ | CHARACTERISTIC_WRITE;
 	ble_add_characteristic(&uecg_settings_ch);
 	uECG_service.char_idx[uECG_service.char_count] = uecg_settings_ch.mem_idx;
+	uECG_service.char_count++;
+
+	ecg_long_ch.handle = 0x31 + (3*uECG_service.char_count);
+	ecg_long_ch.value_handle = ecg_long_ch.handle + 1;
+	ecg_long_ch.descriptor_count = 1;
+	ecg_long_ch.descriptor_uuids[0] = 0x2902;
+	ecg_long_ch.descriptor_handles[0] = ecg_long_ch.handle+2;
+	ecg_long_ch.descriptor_values[0] = 0;
+	ecg_long_ch.uuid_16 = 0;
+	ble_uuid_from_text(ecg_long_ch.uuid_128, "FC7A850D-C1A5-F61F-0DA7-9995621FBD01");
+	ecg_long_ch.val_type = VALUE_TYPE_UTF8;
+	ecg_long_ch.val_length = ECG_LONG_SIZE;
+	ecg_long_ch.properties = CHARACTERISTIC_READ | CHARACTERISTIC_NOTIFY;
+	ble_add_characteristic(&ecg_long_ch);
+	uECG_service.char_idx[uECG_service.char_count] = ecg_long_ch.mem_idx;
 	uECG_service.char_count++;
 }

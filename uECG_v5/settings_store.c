@@ -5,6 +5,7 @@
 #include "spim_functions.h"
 #include "urf_timer.h"
 #include "nrf.h"
+#include "urf_ble_peripheral.h"
 
 //The last flash page (nRF52832: 512 KB, 4 KB pages). The linker script
 //ends the application before it, and the bootloader erases only the pages
@@ -143,6 +144,12 @@ void settings_store_fill_status(uint8_t *buf)
 	uint32_t left = unlock_left_ms(millis());
 	uint32_t seconds = (left + 999) / 1000;
 	ds_fill_status(&settings, buf, seconds > 255 ? 255 : seconds, FW_BUILD_ID);
+	int interval = ble_get_conn_interval();
+	int mtu = ble_get_current_MTU();
+	buf[16] = (int8_t)ble_get_last_rssi();
+	buf[17] = interval > 255 ? 255 : interval;
+	buf[18] = mtu > 255 ? 255 : mtu;
+	buf[19] = ble_get_max_tx_octets();
 }
 
 void settings_store_packet_sent(const uint8_t *packet)

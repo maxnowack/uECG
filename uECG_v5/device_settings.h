@@ -52,7 +52,7 @@
 #define DS_UNLOCK_MS		120000u
 
 #define DS_RECORD_SIZE		12
-#define DS_STATUS_SIZE		16
+#define DS_STATUS_SIZE		20
 
 typedef struct
 {
@@ -89,7 +89,10 @@ int ds_decode_record(const uint8_t *in, uint16_t *features);
 //  (feature masks, big-endian), 8 seconds left to write (0 = locked),
 //  9 last seq, 10 last command, 11 last result,
 //  12-15 firmware build id (big-endian; the first 8 hex digits of the uECG
-//  commit it was built from, 0 = not built from a clean commit)
+//  commit it was built from, 0 = not built from a clean commit);
+//  16-19 link values, filled by settings_store_fill_status(): the RSSI of
+//  the phone (signed dBm), connection interval (1.25 ms units, 255 = longer),
+//  ATT MTU and LL data length (255 = more)
 void ds_fill_status(const sDeviceSettings *s, uint8_t *buf, uint8_t unlock_seconds, uint32_t build_id);
 
 #endif

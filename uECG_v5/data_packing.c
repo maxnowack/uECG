@@ -6,6 +6,7 @@
 #include "urf_ble_peripheral.h"
 #include "urf_timer.h"
 #include "settings_store.h"
+#include "ecg_long.h"
 
 uint8_t packet_id = 0;
 uint8_t data_packet[128];
@@ -820,6 +821,28 @@ uint8_t *data_get_packet_ble_adv()
 uint8_t *data_get_ble_ecg_ch()
 {
 	return data_ecg_ch;
+}
+
+uint8_t data_ecg_long[ECG_LONG_SIZE];
+
+//The newest ECG_LONG_SAMPLES samples as packet type 9 (ecg_long.h);
+//returns its length.
+int data_prepare_ble_long()
+{
+	int samples[ECG_LONG_SAMPLES];
+	int pos = ecg_params.ble_buf_pos - ECG_LONG_SAMPLES;
+	if(pos < 0) pos += ecg_params.ble_buf_len;
+	for(int n = 0; n < ECG_LONG_SAMPLES; n++)
+	{
+		samples[n] = ecg_params.data_buffer_ble[pos];
+		if(++pos >= ecg_params.ble_buf_len) pos = 0;
+	}
+	return ecg_long_encode(samples, ecg_params.ble_data_id, ecg_params.BPM_momentary, data_ecg_long);
+}
+
+uint8_t *data_get_ble_ecg_long()
+{
+	return data_ecg_long;
 }
 uint8_t *data_get_ble_rr_ch()
 {

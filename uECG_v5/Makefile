@@ -20,6 +20,7 @@ SRC_FILES += \
   $(PROJ_DIR)/board_config.c \
   $(PROJ_DIR)/data_packing.c \
   $(PROJ_DIR)/device_settings.c \
+  $(PROJ_DIR)/ecg_long.c \
   $(PROJ_DIR)/settings_store.c \
   $(PROJ_DIR)/r_detector.c \
   $(PROJ_DIR)/ecg_processor.c \
@@ -123,3 +124,5 @@ test:
 	mkdir -p $(OUTPUT_DIRECTORY)/host-tests
 	$(HOST_CC) -std=c17 -Wall -Wextra -Werror -o $(OUTPUT_DIRECTORY)/host-tests/test_device_settings tests/test_device_settings.c device_settings.c
 	$(OUTPUT_DIRECTORY)/host-tests/test_device_settings
+	$(HOST_CC) -std=c17 -Wall -Wextra -Werror -o $(OUTPUT_DIRECTORY)/host-tests/test_ecg_long tests/test_ecg_long.c ecg_long.c
+	$(OUTPUT_DIRECTORY)/host-tests/test_ecg_long
