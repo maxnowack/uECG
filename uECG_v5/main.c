@@ -171,6 +171,14 @@ int main(void)
 				if(btn_time >= UI_OFF_HOLD_MS)
 				{
 					leds_set(0, 0, 0);
+					//let the contact stop bouncing first: a bounce after SYS_ON drops can
+					//power the board up again, and the bootloader latches SYS_ON at once
+					uint32_t up_since = millis();
+					while(millis() - up_since < UI_OFF_SETTLE_MS)
+					{
+						NRF_WDT->RR[0] = 0x6E524635;
+						if(board_read_button()) up_since = millis();
+					}
 					board_power_off(); //v5: clears SYS_ON, the load switch opens now that the button is released
 					while(1); //wait for the supply to drop; if power stays (e.g. USB/ST-Link), the watchdog resets after 4 s
 				}

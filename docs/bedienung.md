@@ -39,6 +39,8 @@ Kurz drücken ändert nie etwas am Gerät. Man kann also nichts verstellen.
 
 Taster gedrückt halten. Nach 2 s leuchtet die LED **dauerhaft rot**. Jetzt loslassen: Das Gerät geht aus.
 
+Die Firmware wartet nach dem Loslassen 0,1 s, bis der Taster nicht mehr prellt. Sonst konnte ein Prellen das Gerät gleich wieder einschalten (kurz grün).
+
 Loslassen vor dem Rot: Dann war es nur ein kurzer Druck (Status), und das Gerät bleibt an.
 
 ## Automatisch aus bei leerem Akku
@@ -57,6 +59,10 @@ Das Gerät läuft danach trotzdem weiter, nur ohne den betroffenen Teil.
 ## Firmware-Update-Modus
 
 Beim Einschalten den Taster **länger als 5 s** halten: Der Bootloader startet die Bluetooth-Aktualisierung, und die LED blinkt langsam **rot** (schnell, während Daten kommen). Der Bootloader schaltet fest P0.08, und das ist auf Board v4.52 die rote LED; Rot und Blau sind dort gegenüber dem Schaltplan vertauscht (in der Firmware ausgeglichen, `board_config.c`). Nach 60 s ohne Update startet die normale Firmware.
+
+Am sichersten kommt man so in den Modus: Schiebeschalter aus und wieder an, dann den Taster drücken und halten, bis es langsam rot blinkt, und loslassen. Hält man den Taster 6 s, während das Gerät schon läuft, schaltet es aus (siehe oben).
+
+Während es rot blinkt, den Taster nicht noch einmal drücken. Ältere Bootloader wechseln dann in einen Direktfunk-Modus, den die App nicht findet. Der Bootloader ab dem 16.12.2026 kennt diesen Modus nicht mehr; er muss einmal per ST-Link geflasht werden.
 
 ## Was entfallen ist
 

@@ -14,6 +14,7 @@
 //  red    - battery low, error, or "release to switch off"
 
 #define UI_OFF_HOLD_MS 2000 //hold the button at least this long, then release to switch off
+#define UI_OFF_SETTLE_MS 100 //released this long without a bounce before the power goes off
 
 void ui_startup_ok(void);           //1 s green: device is on
 void ui_startup_error(int blinks);  //blocking: red blinks, 3 = ECG ADC, 2 = motion sensor
