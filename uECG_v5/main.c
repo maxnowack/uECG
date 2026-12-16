@@ -8,7 +8,7 @@
 //#include "bmi160.h"
 #include "leds.h"
 #include "ecg_processor.h"
-#include "urf_timer.h"
+#include "time_base.h"
 #include "nrf_soc.h"
 #include "board_config.h"
 #include "radio_functions.h"

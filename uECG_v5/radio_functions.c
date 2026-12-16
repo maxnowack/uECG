@@ -3,7 +3,7 @@
 
 #include "radio_functions.h"
 
-#include "urf_timer.h"
+#include "time_base.h"
 #include "ble_link.h"
 #include "nrf_sdh.h"
 #include "nrf_soc.h"

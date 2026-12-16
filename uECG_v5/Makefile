@@ -34,7 +34,7 @@ SRC_FILES += \
   $(PROJ_DIR)/radio_functions.c \
   $(PROJ_DIR)/spim_functions.c \
   $(PROJ_DIR)/ble_link.c \
-  $(PROJ_DIR)/../urf_lib/urf_timer.c \
+  $(PROJ_DIR)/time_base.c \
   $(SDK_ROOT)/modules/nrfx/mdk/gcc_startup_nrf52.S \
   $(SDK_ROOT)/modules/nrfx/mdk/system_nrf52.c \
   $(SDK_ROOT)/components/softdevice/common/nrf_sdh.c \
@@ -54,7 +54,6 @@ SRC_FILES += \
 INC_FOLDERS += \
   $(PROJ_DIR) \
   $(PROJ_DIR)/sd \
-  $(PROJ_DIR)/../urf_lib \
   $(SDK_ROOT)/components \
   $(SDK_ROOT)/components/softdevice/s132/headers \
   $(SDK_ROOT)/components/softdevice/s132/headers/nrf52 \

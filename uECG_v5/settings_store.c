@@ -3,7 +3,7 @@
 #include "bmi160.h"
 #include "mcp3911.h"
 #include "spim_functions.h"
-#include "urf_timer.h"
+#include "time_base.h"
 #include "nrf.h"
 #include "ble_link.h"
 #include "nrf_soc.h"
