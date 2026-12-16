@@ -50,7 +50,18 @@ Geändert werden die Einstellungen in der App (Einstellungen → Sensor), über 
 
 Den Prozessor-Schlaf erst ohne Behalten ausprobieren: Bricht die Verbindung ab, den Sensor aus- und wieder einschalten, dann läuft er wieder mit den gespeicherten Einstellungen.
 
+Das Paket enthält auch die Build-ID der Firmware (die ersten 8 Hex-Ziffern des uECG-Commits, 0 bei einem Build mit uncommitteten Änderungen). Weicht sie von der Firmware ab, die die App mitbringt, bietet die App auf dem Startbildschirm ein Update an.
+
 Das Byte-Format steht in `uECG_v5/device_settings.h`; die Tests dazu laufen mit `make test` in `uECG_v5/`.
+
+## Firmware-Update aus der App
+
+1. In der App auf „Sensor update available“ tippen, dann auf „Start“.
+2. Sensor ausschalten: Taste 2 s halten, loslassen.
+3. Taste erneut drücken und 6 s halten, dann loslassen. Die LED blinkt langsam: Der Bootloader wartet 60 s auf die App.
+4. Handy neben dem Sensor lassen. Die Übertragung dauert etwa 3 Minuten; reißt die Verbindung ab, macht die App dort weiter.
+
+Danach startet der Sensor die neue Firmware, und die App meldet die neue Version. Hintergrund und Risiken: Workspace `docs/adr/0006-firmware-update-from-the-app.md`.
 
 ## Grenzen
 
