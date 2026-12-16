@@ -87,7 +87,7 @@ Bei **v4.5** liegt nRF-Pin 27 (P0.22) auf GND. Bei **v4.52 ist Pin 27 offen**; G
 Der Bootloader hält v4.52 deshalb für v4. Dann passiert Folgendes:
 
 1. `SYS_ON` wird nicht gesetzt. Das Board bleibt nur an, solange der Taster gedrückt ist.
-2. P0.26 ist auf v4.52 ebenfalls offen und liest wegen des Pull-ups immer „gedrückt“. Der Bootloader geht deshalb nach 5 s in den BLE-Update-Modus (blaue LED blinkt langsam) und startet die App erst nach **60 s**.
+2. P0.26 ist auf v4.52 ebenfalls offen und liest wegen des Pull-ups immer „gedrückt“. Der Bootloader geht deshalb nach 5 s in den BLE-Update-Modus (die LED an P0.08 blinkt langsam, auf v4.52 rot) und startet die App erst nach **60 s**.
 
 ### Durchgeführte Messungen (Board stromlos bzw. Taster gehalten)
 
