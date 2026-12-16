@@ -1122,6 +1122,14 @@ void ble_conn_irq(int is_address)
 		if(!NRF_RADIO->CRCSTATUS)
 		{
 			ble_LL_empty_PDU();
+			//The central's packet is unreadable, so whether it acknowledged ours is
+			//unknown: send our last packet again, unchanged (a central that has it
+			//drops the repeat by its SN). Sending the empty PDU instead made it the
+			//packet kept for a resend, and an unacknowledged notification was lost
+			//for good: about one ECG packet in a hundred (device test 2026-12-16).
+			if(ble_tx_buffer_pre[0] & 0b11) //LLID 0: nothing sent yet in this connection
+				for(int x = 0; x < ble_tx_buffer_pre[1]+3; x++)
+					ble_tx_buffer[x] = ble_tx_buffer_pre[x];
 #ifdef BLE_DEBUG_PRINTS
 			uprintf("CRC ERR\n");
 #endif			
