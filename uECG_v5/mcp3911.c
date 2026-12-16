@@ -462,6 +462,11 @@ void mcp3911_init(uint8_t pin_CS, uint8_t pin_INT)
 	statcom_reg.WIDTH = 0b11; //24 bits on both channels (headroom for the lower CH0 gain)
 //	statcom_reg.WIDTH_DATA = 0b01; //24 bits
 	statcom_reg.DR_HIZ = 1;
+	//DR pulses from CH0 alone: the default (00) pulses for the lagging of the two
+	//channels, and with CH1 in shutdown (skin channel off, mcp3911_set_skin) the
+	//pin stayed silent, so no sample was read at all (device test 2026-12-16).
+	//Both channels convert in step (same OSR, no phase delay), so CH1 is ready too.
+	statcom_reg.DRMODE = 0b01;
 //	statcom_reg.DR_LINK = 1;
 //	statcom_reg.EN_CRCCOM = 0;
 //	statcom_reg.EN_INT = 0;
