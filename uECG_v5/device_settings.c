@@ -104,7 +104,7 @@ int ds_decode_record(const uint8_t *in, uint16_t *features)
 	return 1;
 }
 
-void ds_fill_status(const sDeviceSettings *s, uint8_t *buf, uint8_t unlock_seconds)
+void ds_fill_status(const sDeviceSettings *s, uint8_t *buf, uint8_t unlock_seconds, uint32_t build_id)
 {
 	buf[0] = DS_PACKET_TYPE;
 	buf[1] = DS_PROTOCOL_VERSION;
@@ -118,4 +118,8 @@ void ds_fill_status(const sDeviceSettings *s, uint8_t *buf, uint8_t unlock_secon
 	buf[9] = s->last_seq;
 	buf[10] = s->last_cmd;
 	buf[11] = s->last_result;
+	buf[12] = build_id >> 24;
+	buf[13] = build_id >> 16;
+	buf[14] = build_id >> 8;
+	buf[15] = build_id;
 }

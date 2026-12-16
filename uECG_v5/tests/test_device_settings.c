@@ -140,12 +140,13 @@ static void test_status_packet(void)
 	uint8_t set[] = {DS_PROTOCOL_VERSION, DS_CMD_SET, 9, DS_PARAM_GYRO, 0, 1};
 	ds_command(&s, set, sizeof(set), 1);
 	uint8_t buf[DS_STATUS_SIZE];
-	ds_fill_status(&s, buf, 77);
+	ds_fill_status(&s, buf, 77, 0x1a2b3c4du);
 	CHECK(buf[0] == 8 && buf[1] == DS_PROTOCOL_VERSION);
 	CHECK(((buf[2] << 8) | buf[3]) == s.active);
 	CHECK(((buf[4] << 8) | buf[5]) == DS_FEATURES_SUPPORTED);
 	CHECK(((buf[6] << 8) | buf[7]) == s.saved);
 	CHECK(buf[8] == 77 && buf[9] == 9 && buf[10] == DS_CMD_SET && buf[11] == DS_OK);
+	CHECK(buf[12] == 0x1a && buf[13] == 0x2b && buf[14] == 0x3c && buf[15] == 0x4d);
 }
 
 int main(void)

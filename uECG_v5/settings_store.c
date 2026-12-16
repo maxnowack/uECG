@@ -142,7 +142,7 @@ void settings_store_fill_status(uint8_t *buf)
 {
 	uint32_t left = unlock_left_ms(millis());
 	uint32_t seconds = (left + 999) / 1000;
-	ds_fill_status(&settings, buf, seconds > 255 ? 255 : seconds);
+	ds_fill_status(&settings, buf, seconds > 255 ? 255 : seconds, FW_BUILD_ID);
 }
 
 void settings_store_packet_sent(const uint8_t *packet)

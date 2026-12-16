@@ -59,6 +59,10 @@ CFLAGS += -DBOARD_PCA10040
 CFLAGS += -DBSP_DEFINES_ONLY
 CFLAGS += -DCONFIG_GPIO_AS_PINRESET
 CFLAGS += -DNRF52
+#firmware build id, reported in the settings status (device_settings.h);
+#build.sh passes the commit, 0 marks a build from an unclean tree
+FW_BUILD_ID ?= 0
+CFLAGS += -DFW_BUILD_ID=0x$(FW_BUILD_ID)u
 CFLAGS += -DNRF52832_XXAA
 CFLAGS += -DNRF52_PAN_74
 CFLAGS += -mcpu=cortex-m4
