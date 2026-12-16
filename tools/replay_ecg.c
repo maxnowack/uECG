@@ -8,7 +8,7 @@
 #include "../uECG_v5/board_config.h"
 #include "../uECG_v5/ecg_processor.h"
 #include "../uECG_v5/mcp3911.h"
-#include "../urf_lib/urf_timer.h"
+#include "time_base.h"
 
 /* -------------------------------------------------------------------------
  * Host stubs for firmware dependencies
