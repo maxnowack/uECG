@@ -54,6 +54,12 @@ Das Paket enthält auch die Build-ID der Firmware (die ersten 8 Hex-Ziffern des 
 
 Das Byte-Format steht in `uECG_v5/device_settings.h`; die Tests dazu laufen mit `make test` in `uECG_v5/`.
 
+## Lange EKG-Pakete (Pakettyp 9)
+
+Neuere Firmware schickt das EKG an eine App, die es abonniert, als langes Paket: 49 Werte in 57 Byte auf der Characteristic `FC7A850D-C1A5-F61F-0DA7-9995621FBD01`. Ein Paket überbrückt damit etwa 400 ms Funkloch statt 100 ms. Das geht nur, wenn das Handy 64-Byte-Pakete erlaubt; sonst kommen die kurzen Pakete wie bisher. Das Skript wertet nur die kurzen aus. Format: `uECG_v5/ecg_long.h`, Tests mit `make test`.
+
+Das Einstellungs-Paket (Typ 8) enthält außerdem Empfangsstärke, Verbindungsabstand, MTU und Paketlänge; die App zeigt sie unter Einstellungen → Sensor.
+
 ## Firmware-Update aus der App
 
 1. In der App auf „Sensor update available“ tippen, dann auf „Start“.
