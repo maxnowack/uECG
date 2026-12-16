@@ -17,11 +17,6 @@
 #include "data_packing.h"
 #include "ecg_processor.h"
 
-//BLE only: the direct radio modes of the firmware on urf_lib are gone
-//(workspace docs/adr/0011-nordic-softdevice-and-secure-dfu.md). ui.c reads
-//whether a phone is connected from here.
-int cur_radio_mode = radio_mode_ble_adv;
-
 static uint32_t radio_last_send_time = 0;
 static uint32_t ble_ecg_ch_time = 0;
 static uint32_t ble_hrv_ch_time = 0;
@@ -125,7 +120,6 @@ static void update_heart_rate_and_status(void)
 void radio_process_sending()
 {
 	uint32_t ms = millis();
-	cur_radio_mode = ble_link_connected() ? radio_mode_ble_conn : radio_mode_ble_adv;
 
 	uint8_t cmd[20];
 	int cmd_len = ble_link_take_settings_write(cmd, sizeof(cmd));

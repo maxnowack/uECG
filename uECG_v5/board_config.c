@@ -244,7 +244,6 @@ void device_config_init()
 		dev_config.led_enabled = 1;
 		dev_config.gyro_enabled = 0;
 		dev_config.power_mode = device_power_normal;
-		dev_config.radio_mode = radio_mode_ble_adv;
 		dev_config.signal_measurement_mode = signal_measurement_ecg;
 	}
 }

@@ -42,13 +42,6 @@ enum {
 	signal_measurement_ecg = 0,
 	signal_measurement_emg
 };
-enum {
-	radio_mode_direct64 = 0,
-	radio_mode_direct32,
-	radio_mode_ble_adv,
-	radio_mode_ble_conn,
-	radio_mode_off
-};
 
 typedef struct sDeviceConfig
 {
@@ -60,7 +53,6 @@ typedef struct sDeviceConfig
 	uint8_t led_color_g;
 	uint8_t led_color_b;
 	uint8_t gyro_enabled;
-	uint8_t radio_mode;
 	uint8_t signal_measurement_mode;
 	uint8_t power_mode;
 }sDeviceConfig;

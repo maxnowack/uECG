@@ -5,8 +5,8 @@
 #include "time_base.h"
 #include "settings_store.h"
 #include "device_settings.h"
+#include "ble_link.h"
 
-extern int cur_radio_mode; //radio_functions.c
 
 #define UI_ALIVE_PERIOD_MS 4000  //"I'm on" flash interval
 #define UI_ALIVE_FLASH_MS 80
@@ -100,7 +100,7 @@ void ui_tick(uint32_t ms)
 		seq_clear(ms);
 		if(!settings_feature(DS_PARAM_ALIVE_LED))
 			; //switched off in the app; the low-battery flash below stays
-		else if(cur_radio_mode == radio_mode_ble_conn)
+		else if(ble_link_connected())
 			seq_add(0, UI_ALIVE_LEVEL, 0, UI_ALIVE_FLASH_MS, 250);
 		else
 			seq_add(0, 0, UI_ALIVE_LEVEL + 60, UI_ALIVE_FLASH_MS, 250);
