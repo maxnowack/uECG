@@ -28,11 +28,11 @@ void spi_init()
 	 * 0x80000000 8 Mbps */
 	
 	NRF_SPIM0->RXD.LIST = 0;
-	NRF_SPIM0->RXD.PTR = spi_rx_buf;
+	NRF_SPIM0->RXD.PTR = (uint32_t)spi_rx_buf;
 	NRF_SPIM0->RXD.MAXCNT = 16;
 	
 	NRF_SPIM0->TXD.LIST = 0;
-	NRF_SPIM0->TXD.PTR = spi_tx_buf;
+	NRF_SPIM0->TXD.PTR = (uint32_t)spi_tx_buf;
 	NRF_SPIM0->TXD.MAXCNT = 16;
 	
 	NRF_SPIM0->SHORTS = 0;
@@ -75,8 +75,8 @@ void spi_write_reg8(uint8_t reg, uint8_t value, uint32_t cs_mask)
 {
 	while(spi_busy) ;
 	spi_cs_mask = cs_mask;
-	NRF_SPIM0->RXD.PTR = spi_rx_buf;
-	NRF_SPIM0->TXD.PTR = spi_tx_buf;
+	NRF_SPIM0->RXD.PTR = (uint32_t)spi_rx_buf;
+	NRF_SPIM0->TXD.PTR = (uint32_t)spi_tx_buf;
 	NRF_GPIO->OUTCLR = spi_cs_mask;
 
 	spi_tx_buf[0] = reg;
@@ -91,8 +91,8 @@ uint8_t spi_read_reg8(uint8_t reg, uint32_t cs_mask)
 {
 	while(spi_busy) ;
 	spi_cs_mask = cs_mask;
-	NRF_SPIM0->RXD.PTR = spi_rx_buf;
-	NRF_SPIM0->TXD.PTR = spi_tx_buf;
+	NRF_SPIM0->RXD.PTR = (uint32_t)spi_rx_buf;
+	NRF_SPIM0->TXD.PTR = (uint32_t)spi_tx_buf;
 	NRF_GPIO->OUTCLR = spi_cs_mask;
 
 	spi_tx_buf[0] = reg;
@@ -108,8 +108,8 @@ uint8_t spi_read_reg8(uint8_t reg, uint32_t cs_mask)
 void spi_write_reg16(uint8_t reg, uint16_t value, uint32_t cs_mask)
 {
 	while(spi_busy) ;
-	NRF_SPIM0->RXD.PTR = spi_rx_buf;
-	NRF_SPIM0->TXD.PTR = spi_tx_buf;
+	NRF_SPIM0->RXD.PTR = (uint32_t)spi_rx_buf;
+	NRF_SPIM0->TXD.PTR = (uint32_t)spi_tx_buf;
 	spi_cs_mask = cs_mask;
 	NRF_GPIO->OUTCLR = spi_cs_mask;
 
@@ -124,8 +124,8 @@ void spi_write_reg16(uint8_t reg, uint16_t value, uint32_t cs_mask)
 uint16_t spi_read_reg16(uint8_t reg, uint32_t cs_mask)
 {
 	while(spi_busy) ;
-	NRF_SPIM0->RXD.PTR = spi_rx_buf;
-	NRF_SPIM0->TXD.PTR = spi_tx_buf;
+	NRF_SPIM0->RXD.PTR = (uint32_t)spi_rx_buf;
+	NRF_SPIM0->TXD.PTR = (uint32_t)spi_tx_buf;
 	spi_cs_mask = cs_mask;
 	NRF_GPIO->OUTCLR = spi_cs_mask;
 
@@ -142,8 +142,8 @@ uint16_t spi_read_reg16(uint8_t reg, uint32_t cs_mask)
 void spi_write_reg24(uint8_t reg, uint32_t value, uint32_t cs_mask)
 {
 	while(spi_busy) ;
-	NRF_SPIM0->RXD.PTR = spi_rx_buf;
-	NRF_SPIM0->TXD.PTR = spi_tx_buf;
+	NRF_SPIM0->RXD.PTR = (uint32_t)spi_rx_buf;
+	NRF_SPIM0->TXD.PTR = (uint32_t)spi_tx_buf;
 	spi_cs_mask = cs_mask;
 	NRF_GPIO->OUTCLR = spi_cs_mask;
 
@@ -159,8 +159,8 @@ void spi_write_reg24(uint8_t reg, uint32_t value, uint32_t cs_mask)
 uint32_t spi_read_reg24(uint8_t reg, uint32_t cs_mask)
 {
 	while(spi_busy) ;
-	NRF_SPIM0->RXD.PTR = spi_rx_buf;
-	NRF_SPIM0->TXD.PTR = spi_tx_buf;
+	NRF_SPIM0->RXD.PTR = (uint32_t)spi_rx_buf;
+	NRF_SPIM0->TXD.PTR = (uint32_t)spi_tx_buf;
 	spi_cs_mask = cs_mask;
 	NRF_GPIO->OUTCLR = spi_cs_mask;
 
@@ -177,8 +177,8 @@ uint32_t spi_read_reg24(uint8_t reg, uint32_t cs_mask)
 void spi_write_reg32(uint8_t reg, uint32_t value, uint32_t cs_mask)
 {
 	while(spi_busy) ;
-	NRF_SPIM0->RXD.PTR = spi_rx_buf;
-	NRF_SPIM0->TXD.PTR = spi_tx_buf;
+	NRF_SPIM0->RXD.PTR = (uint32_t)spi_rx_buf;
+	NRF_SPIM0->TXD.PTR = (uint32_t)spi_tx_buf;
 	spi_cs_mask = cs_mask;
 	NRF_GPIO->OUTCLR = spi_cs_mask;
 
@@ -195,8 +195,8 @@ void spi_write_reg32(uint8_t reg, uint32_t value, uint32_t cs_mask)
 uint32_t spi_read_reg32(uint8_t reg, uint32_t cs_mask)
 {
 	while(spi_busy) ;
-	NRF_SPIM0->RXD.PTR = spi_rx_buf;
-	NRF_SPIM0->TXD.PTR = spi_tx_buf;
+	NRF_SPIM0->RXD.PTR = (uint32_t)spi_rx_buf;
+	NRF_SPIM0->TXD.PTR = (uint32_t)spi_tx_buf;
 	spi_cs_mask = cs_mask;
 	NRF_GPIO->OUTCLR = spi_cs_mask;
 	
@@ -213,8 +213,8 @@ uint32_t spi_read_reg32(uint8_t reg, uint32_t cs_mask)
 void spi_write_buf(uint8_t reg, uint8_t *buf, int buf_len, uint32_t cs_mask)
 {
 	while(spi_busy) ;
-	NRF_SPIM0->RXD.PTR = spi_rx_buf;
-	NRF_SPIM0->TXD.PTR = spi_tx_buf;
+	NRF_SPIM0->RXD.PTR = (uint32_t)spi_rx_buf;
+	NRF_SPIM0->TXD.PTR = (uint32_t)spi_tx_buf;
 	spi_cs_mask = cs_mask;
 	NRF_GPIO->OUTCLR = spi_cs_mask;
 
@@ -229,8 +229,8 @@ void spi_write_buf(uint8_t reg, uint8_t *buf, int buf_len, uint32_t cs_mask)
 void spi_read_buf(uint8_t reg, int buf_len, void (*rx_cplt)(), uint8_t *read_res_buf, uint32_t cs_mask)
 {
 	while(spi_busy) ;
-	NRF_SPIM0->RXD.PTR = read_res_buf;
-	NRF_SPIM0->TXD.PTR = spi_tx_buf;
+	NRF_SPIM0->RXD.PTR = (uint32_t)read_res_buf;
+	NRF_SPIM0->TXD.PTR = (uint32_t)spi_tx_buf;
 	spi_cs_mask = cs_mask;
 	NRF_GPIO->OUTCLR = spi_cs_mask;
 	
@@ -246,8 +246,8 @@ void spi_read_buf(uint8_t reg, int buf_len, void (*rx_cplt)(), uint8_t *read_res
 void spi_read_buf_blocking(uint8_t reg, int buf_len, uint8_t *buf, uint32_t cs_mask)
 {
 	while(spi_busy) ;
-	NRF_SPIM0->RXD.PTR = spi_rx_buf;
-	NRF_SPIM0->TXD.PTR = spi_tx_buf;
+	NRF_SPIM0->RXD.PTR = (uint32_t)spi_rx_buf;
+	NRF_SPIM0->TXD.PTR = (uint32_t)spi_tx_buf;
 	spi_cs_mask = cs_mask;
 	NRF_GPIO->OUTCLR = spi_cs_mask;
 	
