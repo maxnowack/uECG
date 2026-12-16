@@ -5,6 +5,9 @@
 
 #include "urf_timer.h"
 #include "ble_link.h"
+#include "nrf_sdh.h"
+#include "nrf_soc.h"
+#include "nrf_bootloader_info.h"
 #include "settings_store.h"
 #include "ecg_long.h"
 #include "ecg_stream.h"
@@ -36,7 +39,17 @@ void radio_fill_ble_services()
 	char name[] = "uECG v4.0";
 	name[8] = (char)('0' + board_config.version % 10);
 	uint32_t err = ble_link_init(name);
-	(void)err; //a refusal leaves the sensor without radio; it still records nothing then
+	if(err)
+	{
+		//Without radio the app can neither reach the sensor nor update it, and
+		//the bootloader starts this firmware as long as it is valid: hand over
+		//to the bootloader's update mode, which the app finds ("uECG update")
+		if(nrf_sdh_is_enabled())
+			sd_power_gpregret_set(0, BOOTLOADER_DFU_START);
+		else
+			NRF_POWER->GPREGRET = BOOTLOADER_DFU_START;
+		NVIC_SystemReset();
+	}
 }
 
 //the 20-byte packet: a settings status is done once it is queued, since the
