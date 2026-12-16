@@ -535,6 +535,7 @@ int data_prepare_packet_ble_adv()
 uint32_t ecg_pack_cnt = 0;
 int imu_pack_div = 7;
 int hrv_pack_div = 37;
+int beats_pack_div = 13;
 
 enum
 {
@@ -543,8 +544,32 @@ enum
 	pack_hrv_short,
 	pack_ecg_imu,
 	pack_ecg_rr,
-	pack_ecg_hrv
+	pack_ecg_hrv,
+	// 20 bytes: type, format (1), beat id (16 bit, newest beat), then the
+	// positions of the last BEAT_HIST_LEN beats, newest first, 32 bit each,
+	// in ADC samples (976 Hz) on the BLE sample numbering (push_beat() in
+	// ecg_processor.c); 0xFFFFFFFF = no beat yet. All big-endian. Sent every
+	// beats_pack_div-th packet, so every beat arrives many times and a lost
+	// packet loses nothing. Receivers that do not know type 7 ignore it.
+	pack_beats_short = 7
 };
+
+int fill_beats_buf(uint8_t *buf)
+{
+	int pp = 0;
+	buf[pp++] = 1; // format
+	buf[pp++] = ecg_params.beat_id>>8;
+	buf[pp++] = ecg_params.beat_id;
+	for(int n = 0; n < BEAT_HIST_LEN; n++)
+	{
+		uint32_t pos = ecg_params.beat_pos[n];
+		buf[pp++] = pos>>24;
+		buf[pp++] = pos>>16;
+		buf[pp++] = pos>>8;
+		buf[pp++] = pos;
+	}
+	return pp; // 19
+}
 
 int fill_imu_buf(uint8_t *buf)
 {
@@ -674,6 +699,11 @@ int data_prepare_ble_conn()
 		{
 			data_ecg_ch[0] = pack_hrv_short;
 			fill_hrv_buf(data_ecg_ch+1);
+		}
+		else if(ecg_pack_cnt%beats_pack_div == 0)
+		{
+			data_ecg_ch[0] = pack_beats_short;
+			fill_beats_buf(data_ecg_ch+1);
 		}
 		else
 		{

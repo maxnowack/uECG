@@ -58,6 +58,9 @@ typedef struct sRdetector
 extern sRdetector r_detector;
 
 void push_RR(uint32_t RR);
+// Records a confirmed beat whose detection happened age_samples ADC samples
+// before the sample being processed (implemented in ecg_processor.c).
+void push_beat(int age_samples);
 
 void r_detector_init(void);
 void r_detector_step(float vraw);

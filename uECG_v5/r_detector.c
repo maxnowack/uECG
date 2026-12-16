@@ -229,6 +229,7 @@ void r_detector_step(float vraw)
         if ((int)(ms - r_detector.cur_peak_time) > time_threshold_ms) {
             r_detector.prev_peak_time = r_detector.cur_peak_time;
             r_detector.cur_peak_time  = ms;
+            push_beat(CONFIRM_DELAY_SAMP);
             uint32_t RR = r_detector.cur_peak_time - r_detector.prev_peak_time;
             if (RR < 2000U && !rr_invalid) {
                 push_RR(RR);

@@ -15,9 +15,12 @@ Writes into recordings/<timestamp>/:
     rr.csv   t_s, rr_id, rr_ms, bpm
     imu.csv  t_s, ax, ay, az, gx, gy, gz (raw counts, 12 bit), temp_c, steps
     hrv.csv  t_s, sdrr, rmssd, battery_mv, pnn0..pnn14
+    beats.csv  t_s, beat_id, pos_976, sample, phase   the sensor's beats (firmware with
+             packet type 7): pos_976 in ADC samples (976.6 Hz); the beat lies in ECG
+             sample `sample` (= pos_976 // 8, same numbering as ecg.csv) at `phase` (0..7)
 
-Packet format: see data_prepare_ble_conn() and fill_imu_rr_buf()/fill_hrv_buf()
-in uECG_v5/data_packing.c.
+Packet format: see data_prepare_ble_conn() and fill_imu_rr_buf()/fill_hrv_buf()/
+fill_beats_buf() in uECG_v5/data_packing.c.
 """
 
 import argparse
@@ -39,6 +42,8 @@ BATTERY_LEVEL = "00002a19-0000-1000-8000-00805f9b34fb"
 PACK_ECG = 1
 PACK_IMU_RR = 2
 PACK_HRV = 3
+PACK_BEATS = 7
+NO_BEAT = 0xFFFFFFFF
 
 
 def s16(hi, lo):
@@ -55,7 +60,11 @@ class Decoder:
         self.prev_raw_id = None
         self.ecg_tail = deque(maxlen=int(ECG_RATE_HZ * 8))
         self.samples = 0
-        self.packets = {PACK_ECG: 0, PACK_IMU_RR: 0, PACK_HRV: 0}
+        self.packets = {PACK_ECG: 0, PACK_IMU_RR: 0, PACK_HRV: 0, PACK_BEATS: 0}
+        self.beat_id = None       # unwrapped id of the newest beat written
+        self.beat_offset = 0
+        self.beat_prev_raw = None
+        self.beats = 0
         self.bpm = None
         self.bpm_mom = None
         self.rr = None
@@ -73,6 +82,7 @@ class Decoder:
             ("rr", ["t_s", "rr_id", "rr_ms", "bpm"]),
             ("imu", ["t_s", "ax", "ay", "az", "gx", "gy", "gz", "temp_c", "steps", "skin"]),
             ("hrv", ["t_s", "sdrr", "rmssd", "battery_mv"] + [f"pnn{i}" for i in range(15)]),
+            ("beats", ["t_s", "beat_id", "pos_976", "sample", "phase"]),
         ):
             f = open(os.path.join(outdir, name + ".csv"), "w", newline="")
             self.files[name] = f
@@ -107,6 +117,8 @@ class Decoder:
             self.imu_rr(data)
         elif kind == PACK_HRV:
             self.hrv(data)
+        elif kind == PACK_BEATS:
+            self.beat_packet(data)
 
     def ecg(self, d):
         data_id = self.unwrap((d[1] << 8) | d[2])
@@ -175,12 +187,38 @@ class Decoder:
         self.battery_mv = b[18] * 10 + 2000
         self.w["hrv"].writerow([self.now(), sdrr, rmssd, self.battery_mv] + pnn)
 
+    def beat_packet(self, d):
+        # type, format, beat id (16 bit, newest), 4 positions (32 bit, newest first)
+        if d[1] != 1:
+            return
+        raw = (d[2] << 8) | d[3]
+        if self.beat_prev_raw is not None and raw < self.beat_prev_raw and self.beat_prev_raw - raw > 0x8000:
+            self.beat_offset += 0x10000
+        self.beat_prev_raw = raw
+        newest = raw + self.beat_offset
+        t = self.now()
+        rows = []
+        for n in range(4):
+            pos = int.from_bytes(d[4 + 4 * n:8 + 4 * n], "big")
+            bid = newest - n
+            if pos == NO_BEAT or bid <= 0:
+                break
+            if self.beat_id is not None and bid <= self.beat_id:
+                break
+            rows.append([t, bid, pos, pos // 8, pos % 8])
+        for row in reversed(rows):
+            self.w["beats"].writerow(row)
+            self.beats += 1
+        if rows:
+            self.beat_id = newest
+
     def status(self):
         lost_pct = 100.0 * self.lost / max(self.samples + self.lost, 1)
         dash = lambda v: "-" if v is None else v
         return (f"{self.now():6.0f}s  EKG {self.samples} ({lost_pct:.1f}% verloren)  "
                 f"HF {dash(self.bpm)}  RR {dash(self.rr)} ms  "
-                f"Akku {dash(self.battery_mv)} mV  Schritte {dash(self.steps)}")
+                f"Akku {dash(self.battery_mv)} mV  Schritte {dash(self.steps)}  "
+                f"Sensor-Schläge {self.beats}")
 
 
 async def find_device(name_filter, timeout):

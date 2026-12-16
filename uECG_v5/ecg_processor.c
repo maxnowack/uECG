@@ -323,6 +323,22 @@ sECGparams *get_ecg_params()
 }
 
 
+// The beat's position on the BLE sample numbering, in ADC samples: the
+// sample being processed has position ble_data_id * dec_l + dec_p, because
+// both counters start at 0 together and ble_data_id steps every dec_l (8)
+// samples. BLE sample j (0-based; an ECG packet with data id k carries
+// samples k - 13 ... k - 1) covers positions 8 * j ... 8 * j + 7, so a beat
+// at position p lies in BLE sample p / 8, at phase p % 8.
+void push_beat(int age_samples)
+{
+	uint32_t pos = ecg_params.ble_data_id * (uint32_t)r_detector.dec_l + (uint32_t)r_detector.dec_p;
+	pos -= (uint32_t)age_samples;
+	for(int n = BEAT_HIST_LEN - 1; n > 0; n--)
+		ecg_params.beat_pos[n] = ecg_params.beat_pos[n-1];
+	ecg_params.beat_pos[0] = pos;
+	ecg_params.beat_id++;
+}
+
 void ecg_processor_init()
 {
 	hrv_params_init();
@@ -340,6 +356,9 @@ void ecg_processor_init()
 	ecg_params.buf_pos = 0;
 
 	ecg_params.ble_data_id = 0;
+	ecg_params.beat_id = 0;
+	for(int n = 0; n < BEAT_HIST_LEN; n++)
+		ecg_params.beat_pos[n] = 0xFFFFFFFF;
 	ecg_params.ble_buf_len = 64;
 	ecg_params.ble_buf_pos = 0;
 	ecg_params.led_enabled = 0;
