@@ -102,3 +102,14 @@ void ble_peripheral_generate_mac(uint8_t *res);
 int ble_peripheral_in_pairing();
 
 uint32_t ble_get_hop_time_mcs();
+
+//Link layer counters since start, for finding where data is lost. They wrap.
+typedef struct {
+	uint32_t events;     //connection events (hops)
+	uint32_t rx;         //events in which a packet from the central arrived
+	uint32_t crc_err;    //of those, unreadable (CRC error)
+	uint32_t resend;     //the central asked for our last packet again
+	uint32_t old;        //the central repeated its packet: we did not answer
+	uint32_t tx_data;    //packets with payload we sent (resends included)
+} ble_link_stats_t;
+const ble_link_stats_t *ble_get_link_stats();

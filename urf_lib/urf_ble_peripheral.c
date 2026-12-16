@@ -257,6 +257,12 @@ uint32_t ble_get_hop_time_mcs()
 	return hop_time_mcs;
 }
 
+static ble_link_stats_t link_stats;
+const ble_link_stats_t *ble_get_link_stats()
+{
+	return &link_stats;
+}
+
 void ble_LL_hop()
 {
 	int had_change = 0;	
@@ -301,6 +307,7 @@ void ble_LL_hop()
 	NRF_RADIO->CRCPOLY = 0x00065B;
 	NRF_RADIO->CRCINIT = ll_link.CRC;
 	ll_link.event_count++;
+	link_stats.events++;
 
 	hop_time_mcs = micros();
 	
@@ -1056,6 +1063,7 @@ void ble_conn_irq(int is_address)
 	if(ble_radio_rxtx == ble_radio_rx)
 	{		
 		rx_micros = micros();
+		link_stats.rx++;
 		int dt = rx_micros - hop_time_mcs;
 		if(dt > 650 && dt < 950) //only normal events
 		{ //((32000)×(FF«8)+(330«8)×(102))»10
@@ -1121,6 +1129,7 @@ void ble_conn_irq(int is_address)
 
 		if(!NRF_RADIO->CRCSTATUS)
 		{
+			link_stats.crc_err++;
 			ble_LL_empty_PDU();
 			//The central's packet is unreadable, so whether it acknowledged ours is
 			//unknown: send our last packet again, unchanged (a central that has it
@@ -1156,6 +1165,7 @@ void ble_conn_irq(int is_address)
 		}
 		if(old_packet) //need to ignore it completely
 		{
+			link_stats.old++;
 			NRF_RADIO->SHORTS &= ~(RADIO_SHORTS_DISABLED_TXEN_Msk);
 			return;
 		}
@@ -1163,6 +1173,7 @@ void ble_conn_irq(int is_address)
 
 		if(need_resend)
 		{
+			link_stats.resend++;
 			for(int x = 0; x < ble_tx_buffer_pre[1]+3; x++)
 				ble_tx_buffer[x] = ble_tx_buffer_pre[x];
 			goto tx_encryption_part;
@@ -1214,6 +1225,7 @@ void ble_conn_irq(int is_address)
 */
 tx_encryption_part:
 //====ENCRYPTION IS CONVENIENT TO APPLY HERE, WHEN EVERYTHING IS PROCESSED AND ble_tx_buffer IS FILLED===========
+		if(ble_tx_buffer[1] > 0) link_stats.tx_data++;
 		if(!old_packet) //store as last sent only if it's a valid RX packet
 			for(int x = 0; x < ble_tx_buffer[1]+3; x++) //storing old packet in case if need to retransmit
 				ble_tx_buffer_pre[x] = ble_tx_buffer[x];
