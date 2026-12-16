@@ -6,6 +6,7 @@
 #include "urf_timer.h"
 #include "nrf.h"
 #include "urf_ble_peripheral.h"
+#include "ecg_stream.h"
 
 //The last flash page (nRF52832: 512 KB, 4 KB pages). The linker script
 //ends the application before it, and the bootloader erases only the pages
@@ -107,6 +108,18 @@ static uint32_t unlock_left_ms(uint32_t ms)
 
 void settings_store_received(const volatile uint8_t *buf, int len)
 {
+	//a resend request goes straight to the stream: no status, not queued
+	//behind a settings command
+	uint8_t cmd[3 + 2 * DS_RESEND_MAX];
+	int n = len < (int)sizeof(cmd) ? len : (int)sizeof(cmd);
+	for(int x = 0; x < n; x++) cmd[x] = buf[x];
+	uint16_t ids[DS_RESEND_MAX];
+	int count = ds_resend_ids(cmd, n, ids);
+	if(count > 0)
+	{
+		for(int i = 0; i < count; i++) ecg_stream_request(ids[i]);
+		return;
+	}
 	if(rx_pending) return; //one command at a time; the app waits for the status
 	if(len > (int)sizeof(rx_buf)) len = sizeof(rx_buf);
 	if(len < 0) len = 0;

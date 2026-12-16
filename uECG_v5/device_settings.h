@@ -9,6 +9,10 @@
 //  byte 3  parameter id (DS_SET only)
 //  byte 4  value, high byte (DS_SET only)
 //  byte 5  value, low byte (DS_SET only)
+//DS_CMD_RESEND instead carries from byte 3 up to DS_RESEND_MAX packet ids
+//(16 bit each): the ids of 488 Hz stream packets (type 9) the app missed.
+//It changes nothing, works outside the button window and sends no status
+//(workspace docs/adr/0010).
 //Multi-byte values are big-endian, as in the other packet types.
 //
 //Status, packet type 8 on the ECG characteristic: see ds_fill_status().
@@ -27,6 +31,8 @@
 #define DS_CMD_SET			2 //set one parameter in RAM, effective at once
 #define DS_CMD_SAVE			3 //write the active settings to flash
 #define DS_CMD_RESET		4 //back to the defaults, in RAM
+#define DS_CMD_RESEND		5 //send these stream packets again (ids from byte 3)
+#define DS_RESEND_MAX		8
 
 #define DS_PARAM_GYRO		1 //gyroscope (LSM6DS3TR-C); off sends 0 rates
 #define DS_PARAM_SKIN		2 //MCP3911 channel 1, the "skin" value; off sends 0
@@ -75,6 +81,10 @@ void ds_init(sDeviceSettings *s, uint16_t saved);
 //Parses one command. unlocked: a short button press lies less than
 //DS_UNLOCK_MS back. Records seq, command and result in s.
 eDsAction ds_command(sDeviceSettings *s, const uint8_t *buf, int len, int unlocked);
+
+//For a DS_CMD_RESEND command: writes its packet ids (at most DS_RESEND_MAX)
+//to ids and returns how many; 0 for any other command.
+int ds_resend_ids(const uint8_t *buf, int len, uint16_t *ids);
 
 //Result of a DS_ACTION_SAVE; ok 0 records DS_ERR_FLASH.
 void ds_saved(sDeviceSettings *s, int ok);

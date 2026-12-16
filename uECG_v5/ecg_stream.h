@@ -42,4 +42,14 @@ int ecg_stream_backlog(void);
 uint32_t ecg_stream_dropped(void);
 uint32_t ecg_stream_taken(void);
 
+//The app missed the packet with this id (the 16-bit id in its type 9
+//header): send it again before the next new one, if the ring still holds
+//it. Up to ECG_STREAM_RESEND_QUEUE requests wait; more are ignored
+//(workspace docs/adr/0010). Counters since start: requests received, and
+//packets sent again.
+#define ECG_STREAM_RESEND_QUEUE	16
+void ecg_stream_request(uint16_t id);
+uint32_t ecg_stream_requests(void);
+uint32_t ecg_stream_resent(void);
+
 #endif

@@ -55,6 +55,16 @@ eDsAction ds_command(sDeviceSettings *s, const uint8_t *buf, int len, int unlock
 	return ds_result(s, DS_OK, DS_ACTION_APPLY);
 }
 
+int ds_resend_ids(const uint8_t *buf, int len, uint16_t *ids)
+{
+	if(len < 5 || buf[0] != DS_PROTOCOL_VERSION || buf[1] != DS_CMD_RESEND) return 0;
+	int n = (len - 3) / 2;
+	if(n > DS_RESEND_MAX) n = DS_RESEND_MAX;
+	for(int i = 0; i < n; i++)
+		ids[i] = (uint16_t)(buf[3 + 2 * i] << 8 | buf[4 + 2 * i]);
+	return n;
+}
+
 void ds_saved(sDeviceSettings *s, int ok)
 {
 	if(ok)

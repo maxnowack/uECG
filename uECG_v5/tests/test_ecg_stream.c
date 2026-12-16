@@ -102,6 +102,40 @@ int main(void)
 	CHECK(steps_ok);
 	CHECK((uint16_t)(prev - first) == (ECG_STREAM_RING - 1) * ECG_LONG_SAMPLES);
 
+	//resend: a requested packet goes again before the next new one, once
+	ecg_stream_init();
+	for(pos = 0; pos < ECG_STREAM_DELAY + 2 * ECG_LONG_SAMPLES * 4; pos++) ecg_stream_push(0, pos, 60);
+	uint16_t sent[4];
+	for(int i = 0; i < 3; i++) { ecg_stream_next(b); decode(b, v, &sent[i]); }
+	ecg_stream_request(sent[1]);
+	ecg_stream_request(sent[1]); //asked twice: queued once
+	ecg_stream_request(0x1234);  //not in the ring: ignored
+	ecg_stream_next(b); decode(b, v, &id);
+	CHECK(id == sent[1]);
+	ecg_stream_next(b); decode(b, v, &id);
+	CHECK((uint16_t)(id - sent[2]) == ECG_LONG_SAMPLES); //then the next new one
+	CHECK(ecg_stream_next(b) == 0);
+	CHECK(ecg_stream_requests() == 3);
+	CHECK(ecg_stream_resent() == 1);
+	//a packet not sent yet is not sent twice
+	ecg_stream_init();
+	for(pos = 0; pos < ECG_STREAM_DELAY + 2 * ECG_LONG_SAMPLES * 2; pos++) ecg_stream_push(0, pos, 60);
+	ecg_stream_next(b); decode(b, v, &sent[0]);
+	ecg_stream_request((uint16_t)(sent[0] + ECG_LONG_SAMPLES)); //queued, then skipped
+	ecg_stream_next(b); decode(b, v, &id);
+	CHECK(id == (uint16_t)(sent[0] + ECG_LONG_SAMPLES));
+	CHECK(ecg_stream_next(b) == 0);
+	CHECK(ecg_stream_resent() == 0);
+	//at most ECG_STREAM_RESEND_QUEUE wait
+	ecg_stream_init();
+	for(pos = 0; pos < ECG_STREAM_DELAY + 2u * ECG_LONG_SAMPLES * 40; pos++) ecg_stream_push(0, pos, 60);
+	uint16_t all[40];
+	for(int i = 0; i < 40; i++) { ecg_stream_next(b); decode(b, v, &all[i]); }
+	for(int i = 0; i < 20; i++) ecg_stream_request(all[i]);
+	int again = 0;
+	while(ecg_stream_next(b)) again++;
+	CHECK(again == ECG_STREAM_RESEND_QUEUE);
+
 	if(failures) { printf("ecg_stream: %d failed\n", failures); return 1; }
 	printf("ecg_stream: all checks passed\n");
 	return 0;

@@ -559,24 +559,25 @@ enum
 	// until the stack has notified it (settings_store.c).
 	pack_settings = 8,
 	// 20 bytes, diagnostics for finding where ECG packets are lost: type,
-	// format (1), then the low 16 bits of these counters since start,
+	// format (2), then the low 16 bits of these counters since start,
 	// big-endian, in this order: connection events, events with a packet from
-	// the phone, of those with a CRC error, resend requests, repeated phone
-	// packets left unanswered, our packets with payload (ble_link_stats_t in
-	// urf_ble_peripheral.h), stream packets dropped from the full ring, stream
-	// packets taken for sending (ecg_stream.h), then the stream backlog
-	// (8 bit, capped at 255). Every 10th side packet (2 s). Receivers that do
-	// not know type 10 ignore it.
+	// the phone, of those with a CRC error, repeated phone packets (answered
+	// with our last packet; ble_link_stats_t in urf_ble_peripheral.h), stream
+	// packets taken for sending, dropped from the full ring, packets the app
+	// asked for again, packets sent again (ecg_stream.h), then the stream
+	// backlog (8 bit, capped at 255). Every 10th side packet (2 s). Format 1
+	// was only in test firmware of 2026-12-16. Receivers
+	// that do not know type 10 ignore it.
 	pack_link_stats = 10
 };
 
 static int fill_link_stats_buf(uint8_t *buf)
 {
 	const ble_link_stats_t *s = ble_get_link_stats();
-	uint32_t v[8] = {s->events, s->rx, s->crc_err, s->resend, s->old, s->tx_data,
-		ecg_stream_dropped(), ecg_stream_taken()};
+	uint32_t v[8] = {s->events, s->rx, s->crc_err, s->old, ecg_stream_taken(),
+		ecg_stream_dropped(), ecg_stream_requests(), ecg_stream_resent()};
 	int pp = 0;
-	buf[pp++] = 1; // format
+	buf[pp++] = 2; // format
 	for(int n = 0; n < 8; n++)
 	{
 		buf[pp++] = v[n]>>8;

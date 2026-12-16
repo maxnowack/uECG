@@ -157,6 +157,24 @@ int main(void)
 	test_get_works_locked();
 	test_record_round_trip_and_corruption();
 	test_status_packet();
+	//resend: up to DS_RESEND_MAX ids from byte 3, any other command gives 0
+	{
+		uint16_t ids[DS_RESEND_MAX];
+		uint8_t one[] = {DS_PROTOCOL_VERSION, DS_CMD_RESEND, 0, 0x12, 0x34};
+		CHECK(ds_resend_ids(one, sizeof(one), ids) == 1 && ids[0] == 0x1234);
+		uint8_t many[3 + 2 * 10] = {DS_PROTOCOL_VERSION, DS_CMD_RESEND, 0};
+		for(int i = 0; i < 10; i++) many[4 + 2 * i] = (uint8_t)i;
+		CHECK(ds_resend_ids(many, sizeof(many), ids) == DS_RESEND_MAX && ids[7] == 7);
+		uint8_t odd[] = {DS_PROTOCOL_VERSION, DS_CMD_RESEND, 0, 0x00, 0x01, 0x02};
+		CHECK(ds_resend_ids(odd, sizeof(odd), ids) == 1);
+		uint8_t empty[] = {DS_PROTOCOL_VERSION, DS_CMD_RESEND, 0, 0x01};
+		CHECK(ds_resend_ids(empty, sizeof(empty), ids) == 0);
+		uint8_t version[] = {DS_PROTOCOL_VERSION + 1, DS_CMD_RESEND, 0, 0x12, 0x34};
+		CHECK(ds_resend_ids(version, sizeof(version), ids) == 0);
+		uint8_t get[] = {DS_PROTOCOL_VERSION, DS_CMD_GET, 0, 0x12, 0x34};
+		CHECK(ds_resend_ids(get, sizeof(get), ids) == 0);
+	}
+
 	if(failures) { printf("%d check(s) failed\n", failures); return 1; }
 	printf("device_settings: all checks passed\n");
 	return 0;
