@@ -3,3 +3,4 @@ tools/replay_rr_output.csv
 tools/replay_ecg
 flash_backup
 recordings/
+nrf5_sdk/

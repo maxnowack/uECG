@@ -1,0 +1,49 @@
+/* Application on SoftDevice S132 7.2.0 (workspace docs/adr/0011-nordic-softdevice-and-secure-dfu.md).
+   0x00000 MBR, 0x01000 SoftDevice, 0x26000 application, 0x77000 settings page
+   (settings_store.c), 0x78000 bootloader, 0x7E000 MBR parameters, 0x7F000 bootloader settings.
+   RAM: the SoftDevice takes what nrf_sdh_ble_enable() asks for below RAM ORIGIN. */
+
+SEARCH_DIR(.)
+GROUP(-lgcc -lc -lnosys)
+
+MEMORY
+{
+  FLASH (rx) : ORIGIN = 0x26000, LENGTH = 0x51000
+  RAM (rwx) :  ORIGIN = 0x20003000, LENGTH = 0xD000
+}
+
+SECTIONS
+{
+  .sdh_soc_observers :
+  {
+    PROVIDE(__start_sdh_soc_observers = .);
+    KEEP(*(SORT(.sdh_soc_observers*)))
+    PROVIDE(__stop_sdh_soc_observers = .);
+  } > FLASH
+  .sdh_ble_observers :
+  {
+    PROVIDE(__start_sdh_ble_observers = .);
+    KEEP(*(SORT(.sdh_ble_observers*)))
+    PROVIDE(__stop_sdh_ble_observers = .);
+  } > FLASH
+  .sdh_req_observers :
+  {
+    PROVIDE(__start_sdh_req_observers = .);
+    KEEP(*(SORT(.sdh_req_observers*)))
+    PROVIDE(__stop_sdh_req_observers = .);
+  } > FLASH
+  .sdh_state_observers :
+  {
+    PROVIDE(__start_sdh_state_observers = .);
+    KEEP(*(SORT(.sdh_state_observers*)))
+    PROVIDE(__stop_sdh_state_observers = .);
+  } > FLASH
+  .sdh_stack_observers :
+  {
+    PROVIDE(__start_sdh_stack_observers = .);
+    KEEP(*(SORT(.sdh_stack_observers*)))
+    PROVIDE(__stop_sdh_stack_observers = .);
+  } > FLASH
+} INSERT AFTER .text
+
+INCLUDE "nrf_common.ld"
