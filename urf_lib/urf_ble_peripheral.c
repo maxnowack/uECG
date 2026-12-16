@@ -14,6 +14,11 @@
 volatile uint8_t ble_tx_buffer[270];
 uint8_t ble_tx_buffer_pre[270];
 volatile uint8_t ble_rx_buffer[270];
+//longest LL data payload we may send in this connection: 27 until the
+//central's length request allows more, at most what ble_LL_length_rsp() offers
+static volatile int ble_ll_tx_max = 27;
+//RSSI of the last packet received in a connection, in dBm
+static volatile int8_t ble_last_rssi = 0;
 
 volatile uint8_t ble_tx_buffer_encr[270];
 volatile uint8_t ble_rx_buffer_encr[270];
@@ -391,6 +396,8 @@ void ble_LL_start_connect()
 	att_link.mtu = ATT_MTU_DEFAULT;
 	att_link.response_pending = 0;
 	att_link.mtu_change_pending = 0;
+	ble_ll_tx_max = 27;
+	ble_update_our_mtu(37);
 	
 	
 	ble_LL_update_channel_map(&ll_link);
@@ -700,6 +707,12 @@ int ble_LL_connect_update_req()
 }
 int ble_LL_length_req()
 {
+	//the central's MaxRxOctets limits what we send; ble_LL_length_rsp() offers 64
+	int central_rx = ble_rx_buffer[4] | (ble_rx_buffer[5]<<8);
+	int tx = central_rx < 64 ? central_rx : 64;
+	if(tx < 27) tx = 27;
+	ble_ll_tx_max = tx;
+	ble_update_our_mtu(tx - 4); //ATT MTU that fits one LL packet (4 bytes L2CAP header)
 #ifdef BLE_DEBUG_PRINTS
 	uprintf("LL_LEN\n");
 #endif
@@ -1073,6 +1086,11 @@ void ble_conn_irq(int is_address)
 			ble_conn_state = ble_conn_ok;
 		}
 		ll_link.last_rx_event_time = millis();
+		if(NRF_RADIO->EVENTS_RSSIEND) //sampled from the address on (RADIO_SHORTS_ADDRESS_RSSISTART)
+		{
+			NRF_RADIO->EVENTS_RSSIEND = 0;
+			ble_last_rssi = -(int)NRF_RADIO->RSSISAMPLE;
+		}
 
 		uint8_t encr_err = 0;
 		if(ll_link.encr.enabled && ble_rx_buffer[1] > 0)
@@ -1447,4 +1465,19 @@ int ble_peripheral_in_pairing()
 int ble_get_current_MTU()
 {
 	return att_link.mtu;
+}
+
+int ble_get_max_tx_octets()
+{
+	return ble_ll_tx_max;
+}
+
+int ble_get_last_rssi()
+{
+	return ble_last_rssi;
+}
+
+int ble_get_conn_interval()
+{
+	return ll_link.interval;
 }

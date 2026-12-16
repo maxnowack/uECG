@@ -123,6 +123,7 @@ void ble_process_ATT(int length, volatile uint8_t *pdu, sATT_link *att_link)
 			att_link->mtu_change_pending = mtu;
 			if(ble_our_max_mtu < mtu)
 				att_link->mtu_change_pending = ble_our_max_mtu;
+			att_link->mtu = att_link->mtu_change_pending; //the agreed MTU, for notifications from now on
 		}
 		else
 		{

@@ -87,6 +87,12 @@ void *ble_get_ll_link();
 int ble_get_conn_state();
 
 int ble_get_current_MTU();
+//longest LL data payload this connection allows us to send (27..64)
+int ble_get_max_tx_octets();
+//RSSI of the last packet received in a connection, dBm (0 before the first)
+int ble_get_last_rssi();
+//connection interval, units of 1.25 ms
+int ble_get_conn_interval();
 
 void ble_peripheral_set_ER(uint8_t *er_text);
 void ble_peripheral_set_IR(uint8_t *ir_text);
