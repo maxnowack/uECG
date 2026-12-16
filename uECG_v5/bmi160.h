@@ -51,6 +51,7 @@ uint8_t bmi160_read();
 void bmi160_enable_dtap();
 void bmi160_stop();
 void bmi160_resume();
+void bmi160_set_gyro(int on);
 
 
 int bmi_get_dtap();

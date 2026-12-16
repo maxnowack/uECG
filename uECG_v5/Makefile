@@ -19,6 +19,8 @@ SRC_FILES += \
   $(PROJ_DIR)/fft_opt.c \
   $(PROJ_DIR)/board_config.c \
   $(PROJ_DIR)/data_packing.c \
+  $(PROJ_DIR)/device_settings.c \
+  $(PROJ_DIR)/settings_store.c \
   $(PROJ_DIR)/r_detector.c \
   $(PROJ_DIR)/ecg_processor.c \
   $(PROJ_DIR)/imu_processor.c \
@@ -108,3 +110,12 @@ TEMPLATE_PATH := $(SDK_ROOT)/gcc
 include $(TEMPLATE_PATH)/Makefile.common
 
 $(foreach target, $(TARGETS), $(call define_target, $(target)))
+
+# Host tests of the modules without hardware access, built with the build
+# machine's own compiler: `make test`.
+HOST_CC ?= cc
+.PHONY: test
+test:
+	mkdir -p $(OUTPUT_DIRECTORY)/host-tests
+	$(HOST_CC) -std=c17 -Wall -Wextra -Werror -o $(OUTPUT_DIRECTORY)/host-tests/test_device_settings tests/test_device_settings.c device_settings.c
+	$(OUTPUT_DIRECTORY)/host-tests/test_device_settings

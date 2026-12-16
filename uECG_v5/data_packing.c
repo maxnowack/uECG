@@ -5,6 +5,7 @@
 #include "bmi160.h"
 #include "urf_ble_peripheral.h"
 #include "urf_timer.h"
+#include "settings_store.h"
 
 uint8_t packet_id = 0;
 uint8_t data_packet[128];
@@ -551,7 +552,11 @@ enum
 	// ecg_processor.c); 0xFFFFFFFF = no beat yet. All big-endian. Sent every
 	// beats_pack_div-th packet, so every beat arrives many times and a lost
 	// packet loses nothing. Receivers that do not know type 7 ignore it.
-	pack_beats_short = 7
+	pack_beats_short = 7,
+	// 20 bytes: the runtime settings (ds_fill_status() in device_settings.h),
+	// zero-padded. Sent every 2 s and after each settings command, repeated
+	// until the stack has notified it (settings_store.c).
+	pack_settings = 8
 };
 
 int fill_beats_buf(uint8_t *buf)
@@ -690,7 +695,12 @@ int data_prepare_ble_conn()
 	{
 		ecg_pack_cnt++;
 		data_ecg_ch[0] = pack_ecg_short;
-		if(ecg_pack_cnt%imu_pack_div == 0)
+		if(settings_store_status_pending())
+		{
+			for(int x = 0; x < 20; x++) data_ecg_ch[x] = 0;
+			settings_store_fill_status(data_ecg_ch);
+		}
+		else if(ecg_pack_cnt%imu_pack_div == 0)
 		{
 			data_ecg_ch[0] = pack_imu_rr_short;
 			fill_imu_rr_buf(data_ecg_ch+1);

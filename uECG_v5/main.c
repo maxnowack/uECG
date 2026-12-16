@@ -17,6 +17,7 @@
 #include "spim_functions.h"
 #include "imu_processor.h"
 #include "ui.h"
+#include "settings_store.h"
 
 //openocd -f interface/stlink-v2.cfg -f target/nrf52.cfg
 //flash write_image erase _build/nrf52832_xxaa.hex
@@ -106,6 +107,8 @@ int main(void)
 
 	radio_fill_ble_services();
 	radio_set_mode(dev_config.radio_mode);
+
+	settings_store_init(); //saved runtime settings: gyroscope, skin channel, LED
 
 	ui_startup_ok(); //also after a sensor error: the device runs, just without that sensor
 	(void)init_ok;
@@ -199,6 +202,7 @@ int main(void)
 				bmi.temp_read_time = ms;
 //				bmi160_read_temp();
 			}
+			settings_store_tick(ms); //between two samples: its SPI writes cannot collide with a read
 		}
 
 		radio_process_sending();

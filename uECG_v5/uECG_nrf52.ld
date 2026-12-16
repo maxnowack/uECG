@@ -5,7 +5,7 @@ GROUP(-lgcc -lc -lnosys)
 
 MEMORY
 {
-  FLASH (rx) : ORIGIN = 0x04000, LENGTH = 0x80000
+  FLASH (rx) : ORIGIN = 0x04000, LENGTH = 0x7B000 /* ends at 0x7F000: the last page holds the settings (settings_store.c) */
   RAM (rwx) :  ORIGIN = 0x20000000, LENGTH = 0x10000
   
 }

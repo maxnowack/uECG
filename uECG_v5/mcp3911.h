@@ -84,6 +84,9 @@ int mcp3911_is_ok();
 void mcp3911_update_config();
 uint8_t mcp3911_read();
 void mcp3911_turnoff();
+//Channel 1 (the "skin" value) on or off; off shuts the channel down and reports 0.
+//Call only between two sample reads (settings_store.c).
+void mcp3911_set_skin(int on);
 void set_skin_pin(uint8_t pin);
 void set_skin_onoff(uint8_t is_on);
 int mcp_get_filtered_value();

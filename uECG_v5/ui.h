@@ -9,6 +9,7 @@
 //  green  - running, connected to the app
 //  blue   - running, waiting for the app (Bluetooth advertising)
 //  pink   - one flash per detected heartbeat (electrode check)
+//A short press also opens the window in which the app may change settings.
 //  yellow - battery half empty (status display only)
 //  red    - battery low, error, or "release to switch off"
 

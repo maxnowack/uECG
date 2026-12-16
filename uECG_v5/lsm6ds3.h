@@ -14,5 +14,7 @@ void lsm6ds3_stop();
 void lsm6ds3_resume();
 void lsm6ds3_reinit_start();
 int lsm6ds3_reinit_done();
+void lsm6ds3_set_gyro(int on);
+int lsm6ds3_gyro_is_on();
 
 #endif

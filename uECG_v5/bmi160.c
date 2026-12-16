@@ -99,6 +99,12 @@ void bmi160_read_cplt()
 	v = *pbuf++; v += (*pbuf++) << 8;
 	bmi.raZ = v;
 	bmi.aZ = bmi.rawA2SI * (float)v;
+	if(imu_is_lsm && !lsm6ds3_gyro_is_on())
+	{
+		//powered down: the rate registers hold their last value
+		bmi.rwX = bmi.rwY = bmi.rwZ = 0;
+		bmi.wX = bmi.wY = bmi.wZ = 0;
+	}
 
 	bmi.data_id++;
 }
@@ -285,6 +291,12 @@ void bmi160_init(uint8_t pin_CS, uint8_t pin_INT)
 
 int bmi160_reinit_stage = 0;
 uint32_t bmi160_reinit_time = 0;
+
+//Gyroscope on or off (LSM6DS3TR-C only; the BMI160 keeps it on).
+void bmi160_set_gyro(int on)
+{
+	if(imu_is_lsm) lsm6ds3_set_gyro(on);
+}
 
 void bmi160_reinit_start()
 {

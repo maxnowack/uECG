@@ -424,6 +424,14 @@ void GPIOTE_IRQHandler(void)
 	}
 }
 
+void mcp3911_set_skin(int on)
+{
+	conf_reg.SHUTDOWN = on ? 0b00 : 0b10; //SHUTDOWN<1> is channel 1
+	mcp3911_write_reg16(MCP3911_CONFIG, conf_reg.reg);
+	skin_measuring = on;
+	if(!on) filtered_skin = 0;
+}
+
 int init_ok = 0;
 
 void mcp3911_init(uint8_t pin_CS, uint8_t pin_INT)

@@ -45,12 +45,26 @@ int lsm6ds3_detect()
 	return lsm_read_reg8(LSM_WHO_AM_I) == LSM6DS3_WHO_AM_I_VALUE;
 }
 
+//runtime setting (settings_store.c); a re-init keeps it
+static int gyro_on = 1;
+
 static void lsm_configure()
 {
 	lsm_write_reg8(LSM_CTRL4_C, LSM_CTRL4_VALUE); //first: get the I2C interface off the bus
 	lsm_write_reg8(LSM_CTRL3_C, LSM_CTRL3_VALUE);
 	lsm_write_reg8(LSM_CTRL1_XL, LSM_CTRL1_VALUE);
-	lsm_write_reg8(LSM_CTRL2_G, LSM_CTRL2_VALUE);
+	lsm_write_reg8(LSM_CTRL2_G, gyro_on ? LSM_CTRL2_VALUE : 0); //0: gyroscope powered down
+}
+
+void lsm6ds3_set_gyro(int on)
+{
+	gyro_on = on;
+	lsm_write_reg8(LSM_CTRL2_G, gyro_on ? LSM_CTRL2_VALUE : 0);
+}
+
+int lsm6ds3_gyro_is_on()
+{
+	return gyro_on;
 }
 
 void lsm6ds3_init()
@@ -76,7 +90,8 @@ extern uint8_t bmi_spi_buf[32];
 uint8_t lsm6ds3_read()
 {
 	uint8_t status = lsm_read_reg8(LSM_STATUS_REG);
-	if((status & 0b011) != 0b011) return 0; //need both gyro (GDA) and accel (XLDA)
+	uint8_t needed = gyro_on ? 0b011 : 0b001; //gyro (GDA) if it runs, and accel (XLDA)
+	if((status & needed) != needed) return 0;
 	spi_read_buf(LSM_OUTX_L_G | LSM_READ, 12, bmi160_read_cplt, bmi_spi_buf, bmi.CS);
 	return 1;
 }

@@ -10,6 +10,8 @@
 #include "urf_star_protocol.h"
 #include "ble_const.h"
 #include "urf_ble_att_process.h"
+#include "settings_store.h"
+#include "device_settings.h"
 
 #include "board_config.h"
 #include "data_packing.h"
@@ -184,6 +186,11 @@ void radio_process_sending()
 	{
 		if(!ble_get_conn_state())
 			cur_radio_mode = radio_mode_ble_adv;
+		if(uecg_settings_ch.had_write)
+		{
+			uecg_settings_ch.had_write = 0;
+			settings_store_received(uecg_settings_ch.value, uecg_settings_ch.val_length);
+		}
 		if(ms - radio_last_send_time < 5) return;
 		int pack_size = data_prepare_ble_conn();
 		radio_last_send_time = ms;
@@ -233,16 +240,21 @@ void radio_process_sending()
 			if(batt_perc > 100) batt_perc = 100;
 			battery_lvl_ch.value[0] = batt_perc;
 			
-			if(uecg_settings_ch.had_write)
-			{
-				uecg_settings_ch.had_write = 0;
-				//implementation pending - need to deserialize value and apply settings
-			}
+			//a read of the settings characteristic returns the status (packet type 8 layout)
+			uint8_t status[20] = {0};
+			settings_store_fill_status(status);
+			for(int x = 0; x < DS_STATUS_SIZE; x++)
+				uecg_settings_ch.value[x] = status[x];
+			uecg_settings_ch.val_length = DS_STATUS_SIZE;
 		}
 		if(ms - ble_ecg_ch_time > 10)
 		{
 			ble_ecg_ch_time = ms;
-		
+
+			//changed is cleared once the stack notified the value: the packet now
+			//being replaced reached the phone (or nobody subscribed)
+			if(!ecg_data_ch.changed)
+				settings_store_packet_sent((const uint8_t *)ecg_data_ch.value);
 			uint8_t *ch = data_get_ble_ecg_ch();
 			for(int x = 0; x < pack_size; x++)
 				ecg_data_ch.value[x] = ch[x];

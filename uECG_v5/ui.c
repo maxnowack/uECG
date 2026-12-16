@@ -3,6 +3,8 @@
 #include "board_config.h"
 #include "ecg_processor.h"
 #include "urf_timer.h"
+#include "settings_store.h"
+#include "device_settings.h"
 
 extern int cur_radio_mode; //radio_functions.c
 
@@ -96,7 +98,9 @@ void ui_tick(uint32_t ms)
 	{
 		alive_last = ms;
 		seq_clear(ms);
-		if(cur_radio_mode == radio_mode_ble_conn)
+		if(!settings_feature(DS_PARAM_ALIVE_LED))
+			; //switched off in the app; the low-battery flash below stays
+		else if(cur_radio_mode == radio_mode_ble_conn)
 			seq_add(0, UI_ALIVE_LEVEL, 0, UI_ALIVE_FLASH_MS, 250);
 		else
 			seq_add(0, 0, UI_ALIVE_LEVEL + 60, UI_ALIVE_FLASH_MS, 250);
@@ -122,6 +126,7 @@ void ui_button_released(uint32_t held_ms)
 	uint32_t ms = millis();
 	held = 0;
 	if(held_ms < 25 || held_ms >= UI_OFF_HOLD_MS) return; //noise, or power off (handled in main)
+	settings_store_unlock(ms); //the app may change settings for a while (workspace docs/adr/0004)
 	uint8_t r, g, b;
 	battery_color(&r, &g, &b);
 	seq_clear(ms);

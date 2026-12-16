@@ -29,7 +29,8 @@ Stand: 15.12.2026. Diese Notizen fassen zusammen, was beim Durchsehen von Board 
 Speicheraufteilung im nRF52832 (512 KB Flash):
 
 - `0x0000–0x3FFF`: Bootloader (16 KB)
-- ab `0x4000`: App (`uECG5.hex`)
+- `0x4000–0x7EFFF`: App (`uECG5.hex`)
+- `0x7F000–0x7FFFF`: Laufzeit-Einstellungen der Firmware (letzte Seite, `settings_store.c`); der Bootloader löscht beim Update nur die Seiten unter `0x40000`
 
 ## 2. Welches Board ist das?
 
