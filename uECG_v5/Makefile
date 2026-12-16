@@ -13,7 +13,9 @@ SRC_FILES += \
   $(PROJ_DIR)/main.c \
   $(PROJ_DIR)/mcp3911.c \
   $(PROJ_DIR)/leds.c \
+  $(PROJ_DIR)/ui.c \
   $(PROJ_DIR)/bmi160.c \
+  $(PROJ_DIR)/lsm6ds3.c \
   $(PROJ_DIR)/fft_opt.c \
   $(PROJ_DIR)/board_config.c \
   $(PROJ_DIR)/data_packing.c \

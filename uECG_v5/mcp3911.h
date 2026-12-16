@@ -1,5 +1,11 @@
 #include <stdint.h>
 
+//ECG channel (CH0) gain. PGA codes: 0b000 = x1 ... 0b011 = x8, 0b101 = x32.
+//Samples are rescaled to the former x32 units, so MCP_ECG_GAIN_SCALE must equal 32 / gain.
+#define MCP_ECG_PGA			0b011 //x8
+#define MCP_ECG_GAIN_SCALE	4
+//full scale of CH0 in rescaled units (16-bit range at x32, times MCP_ECG_GAIN_SCALE)
+#define MCP_ECG_FULL_SCALE	(32768 * MCP_ECG_GAIN_SCALE)
 #define MCP3911_CH0		0x00
 #define MCP3911_CH1		0x03
 #define MCP3911_MOD		0x06
@@ -65,7 +71,7 @@ typedef struct {
 typedef struct sMCP3911
 {
 	uint32_t CS;
-	int16_t cvalue[2];
+	int32_t cvalue[2]; //CH0 in 16-bit-at-gain-32 units (see mcp_rx_cplt), CH1 in 16-bit units
 	uint8_t gain;
 	uint8_t osr;
 	uint8_t amclk_prescaler;

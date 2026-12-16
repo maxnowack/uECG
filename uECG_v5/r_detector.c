@@ -1,200 +1,271 @@
+// r_detector.c — invariant-compatible drop-in implementation
+// Keeps the exact timing/age semantics your pipeline expects while tightening
+// a few edges. Works on NRF52 @ 976 Hz with bounded O(1) per-sample work.
+
 #include "r_detector.h"
 #include "ecg_processor.h"
 #include "leds.h"
 #include "urf_timer.h"
+#include "mcp3911.h"
+#include <stddef.h>
 
-sRdetector r_detector;
+// ----------------------------------------------------------------------------
+// Config
+// ----------------------------------------------------------------------------
+#ifndef ECG_FS_HZ
+#define ECG_FS_HZ 976
+#endif
 
+// Confirmation delay ~30 ms after the instantaneous detection edge
+#ifndef CONFIRM_DELAY_SAMP
+#define CONFIRM_DELAY_SAMP 30  // samples (≈ 30.7 ms @ 976 Hz)
+#endif
+
+// Artifact gate (touch, electrode movement, ADC clipping).
+// A slope lobe this many times larger than the typical R lobe is treated as an artifact.
+#ifndef ARTIFACT_RATIO
+#define ARTIFACT_RATIO 5.0f
+#endif
+// Detection stays blocked this long after the last artifact sample.
+#ifndef ARTIFACT_HOLD_MS
+#define ARTIFACT_HOLD_MS 300
+#endif
+// Gate active for longer than this without clipping: relearn the beat size.
+#ifndef ARTIFACT_RELEARN_MS
+#define ARTIFACT_RELEARN_MS 3000
+#endif
+// Raw samples beyond this level mean the ADC clips.
+#ifndef ARTIFACT_SAT_LEVEL
+#define ARTIFACT_SAT_LEVEL (0.95f * (float)MCP_ECG_FULL_SCALE)
+#endif
+
+// Human vs. Lemur tuning (kept for drop-in parity)
 static const uint8_t use_lemur_variant = 0;
 
-static float r_fit_coeff()
-{
-	uint32_t ms = millis();
-	int dt = ms - r_detector.cur_peak_time;
-	int prev_rr = r_detector.cur_peak_time - r_detector.prev_peak_time;
-	float fit_c = (float)dt / (float)(prev_rr + 1.0f); //avoiding zero check
-	float dd = fit_c - 1;
-	dd *= dd*10.0f;
-	dd = 0.6 + dd; //thresholds would be lower to 0.6 of normal value at exact RR position, going up to 1.0 at <0.8 and above 1.2 of exact RR position
-	if(dd > 1.3f) dd = 1.3f;
-	if(use_lemur_variant && dd > 1.0f) dd = 1.0f;
-	return dd;
+// ----------------------------------------------------------------------------
+// Globals
+// ----------------------------------------------------------------------------
+sRdetector r_detector;
+
+// ----------------------------------------------------------------------------
+// Helpers
+// ----------------------------------------------------------------------------
+static inline int MS_TO_SAMPLES(int ms) {
+    // Rounded conversion
+    return (int)((((int64_t)ms) * ECG_FS_HZ + 500) / 1000);
 }
 
-void r_detector_init()
+static float r_fit_coeff(void)
 {
-	r_detector.avg_s = 0;
-	r_detector.avg_l = 0;
-	r_detector.avg_dv_p = 0;
-	r_detector.avg_dv_n = 0;
-	r_detector.dv_p_peak = 0;
-	r_detector.dv_n_peak = 0;
-	r_detector.dv_p_peak_time = 0;
-	r_detector.dv_n_peak_time = 0;
-	r_detector.R_time = 0;
-	r_detector.R_detected = 0;
+    // Phase-dependent threshold shaping (unchanged from your implementation)
+    uint32_t ms = millis();
+    int dt = (int)(ms - r_detector.cur_peak_time);
+    int prev_rr = (int)(r_detector.cur_peak_time - r_detector.prev_peak_time);
+    float fit_c = (float)dt / (float)(prev_rr + 1.0f); // avoid div0
+    float dd = fit_c - 1.0f;
+    dd *= dd * 10.0f;
+    dd = 0.6f + dd; // 0.6 at expected RR, up to ~1.0 outside 0.8..1.2
+    if (dd > 1.3f) dd = 1.3f;
+    if (use_lemur_variant && dd > 1.0f) dd = 1.0f;
+    return dd;
+}
 
-	r_detector.v_dec_avg = 0;
-	r_detector.v_dec = 0;
-	r_detector.dec_l = 8;
-	r_detector.dec_p = 0;
+// ----------------------------------------------------------------------------
+// API
+// ----------------------------------------------------------------------------
+void r_detector_init(void)
+{
+    // Zero the public struct deterministically
+    for (size_t i = 0; i < sizeof(r_detector); ++i) ((volatile char*)&r_detector)[i] = 0;
+
+    // Decimation defaults (BLE downsample)
+    r_detector.dec_l = 8;  // keep your original default
+    r_detector.dec_p = 0;
+    r_detector.v_dec_avg = 0.0f;
+    r_detector.v_dec = 0.0f;
+
+    // Explicitly clear ms timestamps
+    r_detector.prev_peak_time = 0;
+    r_detector.cur_peak_time  = 0;
 }
 
 void r_detector_step(float vraw)
 {
-	static float lp_filtered_v = 0;
-	if(use_lemur_variant)
-	{
-		lp_filtered_v *= 0.98; //lemur variant
-		lp_filtered_v += 0.02*vraw;
-	}
-	else
-	{
-		lp_filtered_v *= 0.99; //human variant
-		lp_filtered_v += 0.01*vraw;
-	}
-	float v = vraw - lp_filtered_v;
-	//calculate short average and speed of signal change
-	if(use_lemur_variant)
-	{
-		r_detector.avg_s *= 0.7;
-		r_detector.avg_s += 0.3*v;
-		r_detector.avg_l *= 0.85;
-		r_detector.avg_l += 0.15*v;
-	}
-	else
-	{
-		r_detector.avg_s *= 0.8;
-		r_detector.avg_s += 0.2*v;
-		r_detector.avg_l *= 0.9;
-		r_detector.avg_l += 0.1*v;
-	}
+    // ---------------------------------------------------------------------------------
+    // 1) High-pass via slow single-pole LP then subtract (same behaviour as original)
+    // ---------------------------------------------------------------------------------
+    static float lp_filtered_v = 0.0f;
+    if (use_lemur_variant) {
+        lp_filtered_v = lp_filtered_v * 0.98f + 0.02f * vraw;
+    } else {
+        lp_filtered_v = lp_filtered_v * 0.99f + 0.01f * vraw;
+    }
+    float v = vraw - lp_filtered_v;
 
-	float dv = r_detector.avg_s - r_detector.avg_l;
-	//fast average of current speed of signal change in positive and negative directions
-	if(use_lemur_variant)
-	{
-		r_detector.avg_dv_p *= 0.8;
-		r_detector.avg_dv_n *= 0.8;
-		if(dv > 0)
-			r_detector.avg_dv_p += 0.2 * dv;
-		else
-			r_detector.avg_dv_n -= 0.2 * dv; //minus sign because dv is negative but we want positive value
-	}
-	else
-	{
-		r_detector.avg_dv_p *= 0.9;
-		r_detector.avg_dv_n *= 0.9;
-		if(dv > 0)
-			r_detector.avg_dv_p += 0.1 * dv;
-		else
-			r_detector.avg_dv_n -= 0.1 * dv; //minus sign because dv is negative but we want positive value
-	}
+    // ---------------------------------------------------------------------------------
+    // 2) Short/long EMAs and slope proxy dv = avg_s - avg_l
+    // ---------------------------------------------------------------------------------
+    if (use_lemur_variant) {
+        r_detector.avg_s = r_detector.avg_s * 0.7f + 0.3f * v;
+        r_detector.avg_l = r_detector.avg_l * 0.85f + 0.15f * v;
+    } else {
+        r_detector.avg_s = r_detector.avg_s * 0.8f + 0.2f * v;
+        r_detector.avg_l = r_detector.avg_l * 0.9f + 0.1f * v;
+    }
+    float dv = r_detector.avg_s - r_detector.avg_l;
 
-	//slowly reduce peak value over time, so that next R beat definitely will be higher than previous
-	//absolute peak value isn't very stable, but with this method it works well
-	if(use_lemur_variant)
-	{
-		r_detector.dv_p_peak *= 0.997; //lemur variant
-		r_detector.dv_n_peak *= 0.997;
-	}
-	else
-	{
-		r_detector.dv_p_peak *= 0.9992; //human variant
-		r_detector.dv_n_peak *= 0.9992;
-	}
+    // Fast, one-sided EMAs of |dv| in each polarity
+    if (use_lemur_variant) {
+        r_detector.avg_dv_p *= 0.8f; r_detector.avg_dv_n *= 0.8f;
+        if (dv > 0) r_detector.avg_dv_p += 0.2f * dv; else r_detector.avg_dv_n -= 0.2f * dv;
+    } else {
+        r_detector.avg_dv_p *= 0.9f; r_detector.avg_dv_n *= 0.9f;
+        if (dv > 0) r_detector.avg_dv_p += 0.1f * dv; else r_detector.avg_dv_n -= 0.1f * dv;
+    }
 
-	//by default assuming we are not in R peak, but that might change in following lines
-	r_detector.R_detected = 0;
+    // ---------------------------------------------------------------------------------
+    // 3) Peak trackers: leak down slowly so next real peak exceeds the decayed peak
+    // ---------------------------------------------------------------------------------
+    if (use_lemur_variant) {
+        r_detector.dv_p_peak *= 0.997f; r_detector.dv_n_peak *= 0.997f;
+    } else {
+        r_detector.dv_p_peak *= 0.9992f; r_detector.dv_n_peak *= 0.9992f;
+    }
 
-	//each R peak consists of high increase in positive and negative signal changes, but we
-	//don't know their order in advance - it depends on sensor placement. So criteria is based
-	//on detecting peak in one direction, and if opposite direction had a peak just before that -
-	//then it's our R peak
-	float fit_coeff = r_fit_coeff();
-	static uint32_t last_p_triggered = 0;
-	static uint32_t last_n_triggered = 0;
-	uint32_t ms = millis();
-	float fit_coeff_p = fit_coeff;
-	float fit_coeff_n = fit_coeff;
-	if(ms - last_p_triggered < 100 - 70*use_lemur_variant) fit_coeff_p = 1.01;
-	if(ms - last_n_triggered < 100 - 70*use_lemur_variant) fit_coeff_n = 1.01;
-	int max_peak_width = 40;
-	if(use_lemur_variant) max_peak_width = 20;
-	if(r_detector.avg_dv_p > r_detector.dv_p_peak*fit_coeff_p)
-	{
-		//update positive peak
-		last_p_triggered = ms;
-		r_detector.dv_p_peak_time = 0;
-		r_detector.dv_p_peak = r_detector.avg_dv_p;
-//		if(r_detector.dv_p_peak > 5 * r_detector.p_peak_v) r_detector.dv_p_peak = 5 * r_detector.p_peak_v; //limit effects of false detections due to signal spikes
-		r_detector.p_peak_v = r_detector.avg_dv_p;
-		r_detector.p_peak_vraw = vraw;
-		if(r_detector.dv_n_peak_time < max_peak_width && r_detector.p_peak_v > r_detector.n_peak_v/3 && r_detector.p_peak_v < 3*r_detector.n_peak_v) //lemur variant
-		{
-			r_detector.R_detected = 1;
-			r_detector.R_time = 0;
-		}
-	}
-	if(r_detector.avg_dv_n > r_detector.dv_n_peak*fit_coeff_n)
-	{
-		//update negative peak
-		last_n_triggered = ms;
-		r_detector.dv_n_peak_time = 0;
-		r_detector.dv_n_peak = r_detector.avg_dv_n;
-//		if(r_detector.dv_n_peak > 5 * r_detector.n_peak_v) r_detector.dv_n_peak = 5 * r_detector.n_peak_v; //limit effects of false detections due to signal spikes
-		r_detector.n_peak_v = r_detector.avg_dv_n;
-		r_detector.n_peak_vraw = vraw;
-		if(r_detector.dv_n_peak_time < max_peak_width && r_detector.p_peak_v > r_detector.n_peak_v/3 && r_detector.p_peak_v < 3*r_detector.n_peak_v) //lemur variant
-		{
-			r_detector.R_detected = 1;
-			r_detector.R_time = 0;
-		}
-	}
+    // Default: assume no R this sample (edge-like flag)
+    r_detector.R_detected = 0;
 
-	if(r_detector.R_time == 30) //~30 milliseconds after R peak - long enough
-	{ //to make sure detected point is stable, so we can push new RR interval
-		int time_threshold = 150;
-		if(use_lemur_variant) time_threshold = 60;
-		if(ms - r_detector.cur_peak_time > time_threshold) //detector is not perfect, so need to ignore multiple detections
-		{
-			r_detector.prev_peak_time = r_detector.cur_peak_time;
-			r_detector.cur_peak_time = ms;
-			int RR = r_detector.cur_peak_time - r_detector.prev_peak_time;
-			if(RR < 2000) //if RR is too long - it means that we missed some previous R peak(s),
-				push_RR(RR); //so we won't be adding RR if that was the case
+    // ---------------------------------------------------------------------------------
+    // 4) Polarity-agnostic pairing: detect a strong lobe, then check the opposite
+    //    lobe arrived within a tight window and with comparable magnitude.
+    //    NOTE: *_time fields are **ages** in samples; reset to 0 at event, ++ each step.
+    // ---------------------------------------------------------------------------------
+    uint32_t ms = millis();
+    float fit_coeff = r_fit_coeff();
+    static uint32_t last_p_triggered = 0;
+    static uint32_t last_n_triggered = 0;
 
-			//indicate detected beat with led
-			if(ecg_params.led_enabled)
-				leds_pulse_default(32); //lemur variant
-		}
-	}
+    float fit_coeff_p = fit_coeff;
+    float fit_coeff_n = fit_coeff;
 
-	//these times are in ADC data points, not milliseconds!
-	//that is used only to indicate that some time has passed
-	r_detector.dv_n_peak_time++;
-	r_detector.dv_p_peak_time++;
-	r_detector.R_time++;
+    // Short guard to avoid re-triggering same lobe immediately
+    if (ms - last_p_triggered < (uint32_t)(100 - 70 * use_lemur_variant)) fit_coeff_p = 1.01f;
+    if (ms - last_n_triggered < (uint32_t)(100 - 70 * use_lemur_variant)) fit_coeff_n = 1.01f;
 
-	//that part is not exactly R peak processing, it is averaging of data for sending via BLE
-	//at reduced data rate. But when we have an R peak, average value is not good enough: peak is
-	//too fast, and we won't always see actual peak value on averaged stream. So when we are in
-	//peak state, we use peak value instead of average value - that's why processing is
-	//added into this function
-	r_detector.dec_p++;
-	r_detector.v_dec_avg += vraw;
-	if(r_detector.dec_p >= r_detector.dec_l)
-	{
-		r_detector.dec_p = 0;
-		r_detector.v_dec = r_detector.v_dec_avg / r_detector.dec_l; //normally use average value
-		r_detector.v_dec_avg = 0;
-		//but if peak was within our averaging interval, use it instead
-		//that somewhat deforms ECG shape around the peak, but since low frequency
-		//data stream isn't good for R shape analysis anyway, we chose to preserve
-		//R peak amplitude instead of its shape
-		if(r_detector.dv_n_peak_time <= r_detector.dec_l)
-			r_detector.v_dec = r_detector.n_peak_vraw;
-		if(r_detector.dv_p_peak_time <= r_detector.dec_l)
-			r_detector.v_dec = r_detector.p_peak_vraw;
-	}
+    int max_peak_width = use_lemur_variant ? 20 : 40; // samples
+
+    // --- Artifact gate ---
+    // Without it, a touch artifact (a) pairs its own lobes into false R peaks and (b) raises
+    // dv_*_peak so far that real beats stay below threshold for seconds while it decays.
+    static float r_amp = 0.0f;           // typical R lobe size, learned from confirmed beats
+    static uint32_t artifact_until = 0;  // ms
+    static uint8_t in_artifact = 0;
+    static uint8_t rr_invalid = 1;       // next RR spans a gap or artifact: don't report it
+    static uint32_t artifact_start = 0;  // ms
+    {
+        float lobe = r_detector.avg_dv_p > r_detector.avg_dv_n ? r_detector.avg_dv_p : r_detector.avg_dv_n;
+        int clipped = vraw > ARTIFACT_SAT_LEVEL || vraw < -ARTIFACT_SAT_LEVEL;
+        if (in_artifact && !clipped && (int32_t)(ms - artifact_start) > ARTIFACT_RELEARN_MS) {
+            // "artifact" that never ends: the signal itself got larger (e.g. electrodes settled),
+            // so forget the learned beat size and let the gate relearn it
+            r_amp = 0.0f;
+        }
+        if (clipped || (r_amp > 0.0f && lobe > ARTIFACT_RATIO * r_amp)) {
+            if (!in_artifact) artifact_start = ms;
+            artifact_until = ms + ARTIFACT_HOLD_MS;
+            in_artifact = 1;
+            rr_invalid = 1;
+            r_detector.R_time = CONFIRM_DELAY_SAMP + 1; // drop a pending, unconfirmed detection
+        } else if (in_artifact && (int32_t)(ms - artifact_until) >= 0) {
+            // artifact over: restart the peak trackers near the learned beat size instead of
+            // waiting for the artifact-sized peaks to leak down
+            in_artifact = 0;
+            if (r_amp > 0.0f) {
+                r_detector.dv_p_peak = 0.6f * r_amp;
+                r_detector.dv_n_peak = 0.6f * r_amp;
+            }
+        }
+    }
+
+    // --- Positive lobe update ---
+    if (!in_artifact && r_detector.avg_dv_p > r_detector.dv_p_peak * fit_coeff_p) {
+        last_p_triggered = ms;
+        r_detector.dv_p_peak_time = 0;          // age reset (samples)
+        r_detector.dv_p_peak = r_detector.avg_dv_p;
+        r_detector.p_peak_v   = r_detector.avg_dv_p;
+        r_detector.p_peak_vraw = vraw;
+
+        // Pair with recent negative lobe
+        if (r_detector.dv_n_peak_time < max_peak_width &&
+            r_detector.p_peak_v >  r_detector.n_peak_v / 3.0f &&
+            r_detector.p_peak_v <  3.0f * r_detector.n_peak_v) {
+            r_detector.R_detected = 1;
+            r_detector.R_time = 0; // age reset for confirmation gate
+        }
+    }
+
+    // --- Negative lobe update ---
+    if (!in_artifact && r_detector.avg_dv_n > r_detector.dv_n_peak * fit_coeff_n) {
+        last_n_triggered = ms;
+        r_detector.dv_n_peak_time = 0;          // age reset (samples)
+        r_detector.dv_n_peak = r_detector.avg_dv_n;
+        r_detector.n_peak_v   = r_detector.avg_dv_n;
+        r_detector.n_peak_vraw = vraw;
+
+        // Pair with recent positive lobe (symmetry fix)
+        if (r_detector.dv_p_peak_time < max_peak_width &&
+            r_detector.p_peak_v >  r_detector.n_peak_v / 3.0f &&
+            r_detector.p_peak_v <  3.0f * r_detector.n_peak_v) {
+            r_detector.R_detected = 1;
+            r_detector.R_time = 0; // age reset for confirmation gate
+        }
+    }
+
+    // ---------------------------------------------------------------------------------
+    // 5) ~30 ms post-detect confirmation -> RR, LED, dedupe by ms
+    // ---------------------------------------------------------------------------------
+    if (r_detector.R_time == CONFIRM_DELAY_SAMP && !in_artifact) {
+        int time_threshold_ms = use_lemur_variant ? 60 : 150;
+        if ((int)(ms - r_detector.cur_peak_time) > time_threshold_ms) {
+            r_detector.prev_peak_time = r_detector.cur_peak_time;
+            r_detector.cur_peak_time  = ms;
+            uint32_t RR = r_detector.cur_peak_time - r_detector.prev_peak_time;
+            if (RR < 2000U && !rr_invalid) {
+                push_RR(RR);
+            }
+            rr_invalid = 0;
+            // learn the typical lobe size from plausible beats (first beat seeds it)
+            float beat_lobe = 0.5f * (r_detector.p_peak_v + r_detector.n_peak_v);
+            if (r_amp <= 0.0f) r_amp = beat_lobe;
+            else if (RR > 250U && RR < 2000U) r_amp = 0.9f * r_amp + 0.1f * beat_lobe;
+            if (ecg_params.led_enabled) {
+                leds_pulse_default(32);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------
+    // 6) Age counters (samples)
+    // ---------------------------------------------------------------------------------
+    r_detector.dv_n_peak_time++;
+    r_detector.dv_p_peak_time++;
+    r_detector.R_time++;
+
+    // ---------------------------------------------------------------------------------
+    // 7) BLE-friendly decimation with peak injection within the window
+    // ---------------------------------------------------------------------------------
+    r_detector.dec_p++;
+    r_detector.v_dec_avg += vraw;
+    if (r_detector.dec_p >= r_detector.dec_l) {
+        r_detector.dec_p = 0;
+        r_detector.v_dec = r_detector.v_dec_avg / (float)r_detector.dec_l; // default average
+        r_detector.v_dec_avg = 0.0f;
+        // If a peak fell within this decimation window, publish the raw peak value
+        if (r_detector.dv_n_peak_time <= r_detector.dec_l) {
+            r_detector.v_dec = r_detector.n_peak_vraw;
+        }
+        if (r_detector.dv_p_peak_time <= r_detector.dec_l) {
+            r_detector.v_dec = r_detector.p_peak_vraw;
+        }
+    }
 }

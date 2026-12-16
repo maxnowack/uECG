@@ -162,6 +162,33 @@ float *get_cur_fft_buf(int real_im) //0 real 1 im
 	}
 }
 
+//Mains comb filter: mean over exactly one mains period. It nulls the mains frequency and
+//all its harmonics immediately and has no ringing. The former adaptive notch subtracted a
+//slowly tracked 50/60 Hz sine instead: every touch (offset step, more hum) turned into up to
+//~0.5 s of large 50 Hz ripple, and harmonics (100/150 Hz) were never removed.
+#define MAINS_COMB_LEN 20 //>= longest period in samples (976 Hz / 50 Hz = 19.52)
+static float comb_buf[MAINS_COMB_LEN + 1];
+static int comb_pos = 0;
+static uint8_t mains_60hz = 0;
+
+static float mains_comb(float v)
+{
+	comb_buf[comb_pos] = v;
+	float period = mains_60hz ? (976.0f / 60.0f) : (976.0f / 50.0f);
+	int n = (int)period;
+	float frac = period - (float)n;
+	float sum = 0;
+	int p = comb_pos;
+	for(int i = 0; i < n; i++)
+	{
+		sum += comb_buf[p];
+		if(--p < 0) p = MAINS_COMB_LEN;
+	}
+	sum += frac * comb_buf[p]; //fractional part of the period
+	if(++comb_pos > MAINS_COMB_LEN) comb_pos = 0;
+	return sum / period;
+}
+
 int push_mcp_filter(int cv, int cv2)
 {
 	if(filter_mode == 0)
@@ -199,7 +226,14 @@ int push_mcp_filter(int cv, int cv2)
 //		sin60_w2 += vv2 * sf60 * (1.0 - avg_m);
 //		cos60_w2 += vv2 * cf60 * (1.0 - avg_m);
 		
-		float filt_v;
+		//the sine trackers above now only decide whether the mains is 50 or 60 Hz;
+		//hysteresis keeps the comb length from flipping on transients
+		float e50 = sin50_w*sin50_w + cos50_w*cos50_w;
+		float e60 = sin60_w*sin60_w + cos60_w*cos60_w;
+		if(!mains_60hz && e60 > 4.0f*e50) mains_60hz = 1;
+		if(mains_60hz && e50 > 4.0f*e60) mains_60hz = 0;
+		float filt_v = mains_comb(vv);
+#if 0 //former adaptive notch
 		if(sin50_w*sin50_w + cos50_w*cos50_w > sin60_w*sin60_w + cos60_w*cos60_w)
 		{
 			filt_v = vv - 2.0*(sin50_w * sf50 + cos50_w * cf50);
@@ -210,6 +244,7 @@ int push_mcp_filter(int cv, int cv2)
 			filt_v = vv - 2.0*(sin60_w * sf60 + cos60_w * cf60);
 //			filt_v2 = vv2 - 2.0*(sin60_w2 * sf60 + cos60_w2 * cf60);
 		}
+#endif
 		tt += 0.0512295;
 		tt60 += 0.06147541;
 		if(tt > 0.5) tt -= 1;
@@ -368,8 +403,13 @@ uint8_t mcp_rx_buf[16];
 
 void mcp_rx_cplt()
 {
-	mcp.cvalue[0] = (mcp_rx_buf[1]<<8) | mcp_rx_buf[2]; //MCP3911_CH0);
-	mcp.cvalue[1] = (mcp_rx_buf[3]<<8) | mcp_rx_buf[4];
+	//both channels are read as signed 24-bit words. CH0 runs at gain MCP_ECG_PGA instead of the
+	//former 32 for more headroom against electrode/touch offsets, so it is rescaled to the old
+	//16-bit-at-gain-32 units: the app and all thresholds keep seeing the same numbers
+	int32_t ch0 = (int32_t)(((uint32_t)mcp_rx_buf[1]<<24) | ((uint32_t)mcp_rx_buf[2]<<16) | ((uint32_t)mcp_rx_buf[3]<<8)) >> 8;
+	int32_t ch1 = (int32_t)(((uint32_t)mcp_rx_buf[4]<<24) | ((uint32_t)mcp_rx_buf[5]<<16) | ((uint32_t)mcp_rx_buf[6]<<8)) >> 8;
+	mcp.cvalue[0] = ch0 / (256 / MCP_ECG_GAIN_SCALE);
+	mcp.cvalue[1] = ch1 >> 8;
 	if(push_mcp_filter(mcp.cvalue[0], mcp.cvalue[1]))
 		mcp_has_new_data = 1;	
 }
@@ -380,7 +420,7 @@ void GPIOTE_IRQHandler(void)
 	{
 		NRF_GPIOTE->EVENTS_IN[0] = 0;
 		if(!spi_is_busy())
-			spi_read_buf((MCP3911_CH0<<1) | 1, 4, mcp_rx_cplt, mcp_rx_buf, mcp.CS);
+			spi_read_buf((MCP3911_CH0<<1) | 1, 6, mcp_rx_cplt, mcp_rx_buf, mcp.CS); //2 channels x 24 bit
 	}
 }
 
@@ -393,7 +433,7 @@ void mcp3911_init(uint8_t pin_CS, uint8_t pin_INT)
 	mcp.CS = 1<<pin_CS;
 	NRF_GPIO->OUTSET = mcp.CS;
 	
-	mcp.gain = 0b101;
+	mcp.gain = MCP_ECG_PGA; //was 0b101 (x32): saturated at about +-15 mV offset, touches drove it into clipping
 	mcp.osr = 0b101;
 	mcp.amclk_prescaler = 0b01;
 	
@@ -411,7 +451,7 @@ void mcp3911_init(uint8_t pin_CS, uint8_t pin_INT)
 
 //  statcom_reg.WIDTH_DATA = 0b10; //32 bits
 //	statcom_reg.WIDTH = 0b11; //24 bits
-	statcom_reg.WIDTH = 0b00; //16 bits
+	statcom_reg.WIDTH = 0b11; //24 bits on both channels (headroom for the lower CH0 gain)
 //	statcom_reg.WIDTH_DATA = 0b01; //24 bits
 	statcom_reg.DR_HIZ = 1;
 //	statcom_reg.DR_LINK = 1;

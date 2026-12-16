@@ -14,6 +14,14 @@ uint16_t RR_hist[2500];
 
 int emg_mode = 0;
 
+//samples travel as int16 over the radio; with the lower ADC gain they can exceed that range
+static int clamp_int16(int v)
+{
+	if(v > 32767) return 32767;
+	if(v < -32768) return -32768;
+	return v;
+}
+
 //insertion sort for small arrays - efficient for small ones only
 void sort_insert(int *arr, int len)
 {
@@ -28,7 +36,7 @@ void sort_insert(int *arr, int len)
 			j--;
 		}
 		arr[j + 1] = key;
-    }	
+    }
 }
 
 //when new RR interval is added, recalculate current BPM
@@ -37,9 +45,9 @@ void update_BPM()
 	int beats = 25; //BPM will be calculated over that many last beats
 	int arr_RR[25]; //need to be of beats length
 
-	int beats_momentary = 5; //in some cases we want to know immediate BPM value, for that 
+	int beats_momentary = 5; //in some cases we want to know immediate BPM value, for that
 	int arr_RR_m[10]; //purpose only a few beats are used
-	
+
 	int hpos = rr_hist_pos - 1;
 	for(int x = 0; x < beats; x++)
 	{
@@ -54,7 +62,7 @@ void update_BPM()
 	//and makes virtually no difference in case of low noise
 	sort_insert(arr_RR, beats);
 	sort_insert(arr_RR_m, beats_momentary);
-	
+
 	float avg_rr = 0;
 	int exclude_cnt = 6; //don't count shortest and longes beats, kinda median filter
 	for(int x = exclude_cnt; x < beats-exclude_cnt; x++)
@@ -62,7 +70,7 @@ void update_BPM()
 	avg_rr /= (beats - exclude_cnt*2); //in milliseconds
 	if(avg_rr < 1) avg_rr = 100000; //when turned on, there are no data - using impossible value to indicate that
 	ecg_params.BPM_normal = 60.0 * (1000.0 / avg_rr);
-	
+
 	avg_rr = 0;
 	for(int x = 1; x < beats_momentary-1; x++)
 		avg_rr += arr_RR_m[x];
@@ -100,15 +108,15 @@ void update_HRV()
 	hpos--;
 	if(hpos < 0) hpos += rr_hist_len;
 	float rr2 = RR_hist[hpos];
-	
+
 	if(rr < 200 || rr > 2000 || rr2 < 200 || rr2 > 2000) return; //bad RRs, no update
-	
+
 	//calculate STD
 	float d_rr = rr2 - rr;
 	hrv_params.sdrr2 *= (1.0 - hrv_params.avg_speed);
 	hrv_params.sdrr2 += hrv_params.avg_speed * d_rr*d_rr;
 	hrv_params.sdrr = sqrt_fast(hrv_params.sdrr2);
-	
+
 	//transfer current deviation into percentage of current RR interval
 	if(ecg_params.BPM_normal < 1) return; //not enough data yet
 	if(d_rr < 0) d_rr = -d_rr;
@@ -155,10 +163,10 @@ void push_RR(uint32_t RR)
 	rr_hist_pos++;
 	if(rr_hist_pos >= rr_hist_len)
 		rr_hist_pos = 0;
-	
+
 	ecg_params.rr_id++;
 	ecg_params.unsent_RR_cnt++;
-	
+
 	update_BPM();
 	update_HRV();
 }
@@ -189,16 +197,16 @@ int process_mcp_data_emg()
 		else high_part += sp[x];
 	}
 	high_part *= 0.33333; //scale
-	
+
 	float h_coeff = 2.0*high_part / (low_part + high_part + 0.001); //0.001 term to avoid division by zero
 
 	//non-linear: muscle signal is concentrated in higher frequency area so we
 	//are not interested in low frequency signal even if it's strong
 	avg_center *= 0.03 * h_coeff;
-	
+
 	emg_params.value *= 0.8;
 	emg_params.value += 0.2*avg_center;
-	
+
 	//show muscle activity level as varying color/intensity of LED
 	if(emg_params.led_enabled)
 	{
@@ -235,7 +243,7 @@ int process_mcp_data_emg()
 	//level as uint16 for simple radio transmission
 	emg_params.level = emg_params.value * 100.0;
 	if(emg_params.value > 650) emg_params.level = 65000;
-	
+
 	//normalized spectral values, already in uint8 buffer for transmission
 	emg_params.spectr_scale = norm;
 	norm = 32760.0 / norm;
@@ -254,10 +262,10 @@ int process_mcp_data_emg()
 int process_mcp_data()
 {
 	if(dev_config.signal_measurement_mode == signal_measurement_emg) return process_mcp_data_emg();
-	
+
 	//get new data point and store it in circular buffer
 	int filtered_value = mcp_get_filtered_value();
-	ecg_params.data_buffer[ecg_params.buf_pos++] = filtered_value;
+	ecg_params.data_buffer[ecg_params.buf_pos++] = clamp_int16(filtered_value);
 	if(ecg_params.buf_pos >= ecg_params.buf_len) ecg_params.buf_pos = 0;
 	ecg_params.data_id++;
 	ecg_params.unsent_data_cnt++;
@@ -265,21 +273,21 @@ int process_mcp_data()
 
 	//R peak detector, it also takes care of registering RR intervals
 	r_detector_step(filtered_value);
-	
+
 	//once per decimation cycle store value for BLE transmission at 1/8 of original frequency
 	if(r_detector.dec_p == 0)
 	{
 		//also store it in a circular buffer, a different one for convenience - even though
 		//we never really need both high and low frequency buffers at the same time,
 		//but they don't take that much memory to care about that
-		ecg_params.data_buffer_ble[ecg_params.ble_buf_pos++] = r_detector.v_dec;
+		ecg_params.data_buffer_ble[ecg_params.ble_buf_pos++] = clamp_int16(r_detector.v_dec);
 		if(ecg_params.ble_buf_pos >= ecg_params.ble_buf_len) ecg_params.ble_buf_pos = 0;
 		ecg_params.ble_data_id++;
 	}
 	return 1;
 }
 
-//get RR interval some steps back, 1 for most recent, 2 for 2nd recent etc, undefined at 0 
+//get RR interval some steps back, 1 for most recent, 2 for 2nd recent etc, undefined at 0
 int get_RR(int hist_depth)
 {
 	int hpos = rr_hist_pos-hist_depth;
@@ -321,7 +329,7 @@ void ecg_processor_init()
 	r_detector_init();
 	for(int x = 0; x < rr_hist_len; x++)
 		RR_hist[x] = 0;
-	
+
 	ecg_params.emg_mode = 0;
 	ecg_params.BPM_momentary = 0;
 	ecg_params.BPM_normal = 0;
@@ -334,9 +342,9 @@ void ecg_processor_init()
 	ecg_params.ble_data_id = 0;
 	ecg_params.ble_buf_len = 64;
 	ecg_params.ble_buf_pos = 0;
-	ecg_params.led_enabled = 1;
+	ecg_params.led_enabled = 0;
 
-	
+
 	emg_params.data_id = 0;
 	emg_params.level = 0;
 	emg_params.value = 0;

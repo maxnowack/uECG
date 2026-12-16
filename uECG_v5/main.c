@@ -16,6 +16,7 @@
 #include "radio_functions.h"
 #include "spim_functions.h"
 #include "imu_processor.h"
+#include "ui.h"
 
 //openocd -f interface/stlink-v2.cfg -f target/nrf52.cfg
 //flash write_image erase _build/nrf52832_xxaa.hex
@@ -63,97 +64,6 @@ void switch_to_fr64()
 	rf_listen();
 }
 
-uint32_t prev_short_press_time = 0;
-//int mcp_filter_state = 1;
-
-void process_btn_short()
-{
-//	mcp_filter_state = !mcp_filter_state;
-//	mcp_set_filter_mode(mcp_filter_state); //50/60 hz filter debug
-	uint32_t ms = millis();
-	if(ms - prev_short_press_time > 800)
-	{
-		prev_short_press_time = ms;
-		return;
-	}
-	prev_short_press_time = 0; //double presses only
-	if(dev_config.radio_mode == radio_mode_ble_adv || dev_config.radio_mode == radio_mode_ble_conn)
-		dev_config.radio_mode = radio_mode_direct64;
-	else if(dev_config.radio_mode == radio_mode_direct64)
-		dev_config.radio_mode = radio_mode_direct32;
-	else
-		dev_config.radio_mode = radio_mode_ble_adv;
-
-	radio_set_mode(dev_config.radio_mode);
-	if(dev_config.radio_mode == radio_mode_ble_adv)
-	{
-		for(int x = 0; x < 3; x++)
-		{
-			leds_set(0, 0, 255);
-			delay_ms(200);
-			leds_set(0, 0, 0);
-			delay_ms(200);
-		}
-	}
-	if(dev_config.radio_mode == radio_mode_direct64)
-	{
-		for(int x = 0; x < 3; x++)
-		{
-			leds_set(0, 255, 0);
-			delay_ms(200);
-			leds_set(0, 0, 0);
-			delay_ms(200);
-		}
-	}
-	if(dev_config.radio_mode == radio_mode_direct32)
-	{
-		for(int x = 0; x < 3; x++)
-		{
-			leds_set(255, 0, 0);
-			delay_ms(200);
-			leds_set(0, 0, 0);
-			delay_ms(200);
-		}
-	}
-}
-
-void process_btn_long()
-{
-	if(dev_config.signal_measurement_mode == signal_measurement_ecg)
-	{
-		dev_config.signal_measurement_mode = signal_measurement_emg;
-		mcp_fft_mode(1);
-	}
-	else
-	{
-		dev_config.signal_measurement_mode = signal_measurement_ecg;
-		mcp_fft_mode(0);
-	}
-
-	if(dev_config.signal_measurement_mode == signal_measurement_ecg)
-	{
-		leds_set(0, 255, 255);
-		delay_ms(300);
-		leds_set(0, 0, 0);
-		delay_ms(200);
-		leds_set(0, 255, 255);
-		delay_ms(300);
-		leds_set(0, 0, 0);
-		delay_ms(100);
-	}
-	else
-	{
-		leds_set(255, 255, 0);
-		delay_ms(300);
-		leds_set(0, 0, 0);
-		delay_ms(200);
-		leds_set(255, 255, 0);
-		delay_ms(300);
-		leds_set(0, 0, 0);
-		delay_ms(100);
-	}
-}
-
 int main(void)
 {
 	int init_ok = 1;
@@ -167,44 +77,26 @@ int main(void)
 
 	leds_init(board_config.led_r, board_config.led_g, board_config.led_b, board_config.out_driver);
 
-	for(int x = 0; x < 3; x++)
-	{
-		leds_pulse((x==0)*255, (x==1)*255, (x==2)*255, 300);
-		delay_ms(300);
-	}
-	if(0)for(int x = 0; x < 8; x++)
-	{
-		leds_pulse(0, 255*(board_config.version == 4), 255*(board_config.version == 5), 100);
-		delay_ms(200);
-
-//		leds_set(0, 255*(x%2)*(board_config.version == 4), 255*(x%2)*(board_config.version == 5));
-//		delay_ms(100);
-	}
-
-
 	leds_set(0, 0, 0);
-	delay_ms(300);
 
 	spi_init();
+
+	//IMU first: on PCB v4.52 the LSM6DS3 must have its I2C interface disabled before any
+	//MCP3911 traffic runs over the shared SCLK/COPI lines (see lsm6ds3.c)
+	bmi160_init(board_config.bmi_CS, board_config.bmi_INT);
+	int imu_ok = bmi160_is_ok();
 
 	mcp3911_init(board_config.mcp_CS, board_config.mcp_DR);
 	if(!mcp3911_is_ok())
 	{
 		init_ok = 0;
-		leds_pulse(255, 0, 0, 1000);
-		delay_ms(1200);
-		leds_pulse(255, 0, 255, 1000);
-		delay_ms(1200);
+		ui_startup_error(3); //ECG ADC does not answer
 	}
 
-	bmi160_init(board_config.bmi_CS, board_config.bmi_INT);
-	if(!bmi160_is_ok())
+	if(!imu_ok)
 	{
 		init_ok = 0;
-		leds_pulse(255, 0, 0, 1000);
-		delay_ms(1200);
-		leds_pulse(255, 255, 0, 1000);
-		delay_ms(1200);
+		ui_startup_error(2); //motion sensor does not answer
 	}
 //	leds_set(0, 255, 0);
 
@@ -215,17 +107,8 @@ int main(void)
 	radio_fill_ble_services();
 	radio_set_mode(dev_config.radio_mode);
 
-	if(init_ok)
-	{
-		for(int x = 0; x < 3; x++)
-		{
-			leds_pulse(0, 255, 0, 200);
-			delay_ms(400);
-//			leds_set(0, 255, 0);
-//			leds_set(0, 0, 0);
-//			delay_ms(200);
-		}
-	}
+	ui_startup_ok(); //also after a sensor error: the device runs, just without that sensor
+	(void)init_ok;
 
 	dev_state.battery_mv = board_read_battery();
 
@@ -253,12 +136,7 @@ int main(void)
 				dev_state.btn_pressed = 1;
 				dev_state.btn_on_time = ms;
 			}
-			if(ms - dev_state.btn_on_time > 25 && ms - dev_state.btn_on_time < 500)
-				leds_set(0, 0, 255);
-			if(ms - dev_state.btn_on_time > 500 && ms - dev_state.btn_on_time < 2000)
-				leds_set(0, 255, 0);
-			if(ms - dev_state.btn_on_time > 2000)
-				leds_set(255, 0, 0);
+			ui_button_held(ms - dev_state.btn_on_time); //turns steady red once releasing would switch off
 		}
 		else
 		{
@@ -267,21 +145,16 @@ int main(void)
 			{
 				dev_state.btn_pressed = 0;
 				uint32_t btn_time = ms - dev_state.btn_on_time;
-				if(btn_time > 25) //ignore too short presses - noise
+				ui_button_released(btn_time); //short press: battery status, then heartbeats for 30 s
+				if(btn_time >= UI_OFF_HOLD_MS)
 				{
-					if(btn_time < 500)
-						process_btn_short();
-					else if(btn_time < 2000)
-						process_btn_long();
-					else
-					{
-						leds_set(0, 0, 0);
-						board_power_off(); //v5: clears SYS_ON, the load switch opens now that the button is released
-						while(1); //wait for the supply to drop; if power stays (e.g. USB/bridge), the watchdog resets after 4 s
-					}
+					leds_set(0, 0, 0);
+					board_power_off(); //v5: clears SYS_ON, the load switch opens now that the button is released
+					while(1); //wait for the supply to drop; if power stays (e.g. USB/ST-Link), the watchdog resets after 4 s
 				}
 			}
 		}
+		ui_tick(ms);
 		if(mcp3911_read())
 		{
 			process_mcp_data();
@@ -336,13 +209,7 @@ int main(void)
 			dev_state.battery_update_time = ms;
 			if(dev_state.battery_mv < 3200 && ms > 10000) //too low battery - shutdown or LP mode
 			{
-				for(int x = 0; x < 20; x++)
-				{
-					leds_set(255, 0, 0);
-					delay_ms(50);
-					leds_set(0, 0, 0);
-					delay_ms(50);
-				}
+				ui_low_battery_off();
 				board_power_off();
 			}
 		}

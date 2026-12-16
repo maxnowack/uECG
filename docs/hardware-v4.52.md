@@ -127,9 +127,10 @@ Alle Änderungen liegen in `uECG_v5` und sind **noch nicht committet**. Die neue
    - Bleibt die Versorgung trotzdem bestehen (z. B. Taster überbrückt), startet der Watchdog das Board nach 4 s neu.
    - **Neu:** `btn_armed`. Ein Tastendruck zählt erst, wenn der Taster seit dem Start einmal losgelassen war. Der Druck zum Einschalten kann das Board also nicht gleich wieder ausschalten.
 2. **`mcp3911.c`:** fehlendes `#include "spim_functions.h"` ergänzt (implizite Deklarationen von `spi_*`).
-3. **Unverändert, aber wichtig zu wissen:**
+3. **Neue Bedienung** (`ui.c/.h`, 15.12.2026, geflasht): ersetzt die Tasterlogik aus Punkt 1. Kurz drücken zeigt nur den Status, 2 s halten schaltet aus. Doppelklick (Funkmodus) und mittlerer Druck (EMG) sind entfallen. Details in `docs/bedienung.md`.
+4. **Unverändert, aber wichtig zu wissen:**
    - `board_config.c` setzt die Board-Version fest auf 5. Die Pin-Erkennung über P0.22 ist dort schon auskommentiert; die App ist also nicht betroffen.
-   - **Abschaltung bei schwachem Akku:** Liegt die gemessene Akkuspannung nach mehr als 10 s Laufzeit unter **3200 mV**, blinkt die LED 20× rot, und die Firmware ruft `board_power_off()` auf (`main.c`, Akku-Update in der Hauptschleife). Mit leerem Akku schaltet sich das Board also nach etwa 10 s selbst ab. Das ist kein Fehler.
+   - **Abschaltung bei schwachem Akku:** Liegt die gemessene Akkuspannung nach mehr als 10 s Laufzeit unter **3200 mV**, blinkt die LED 5× langsam rot (vorher 20× schnell), und die Firmware ruft `board_power_off()` auf (`main.c`, Akku-Update in der Hauptschleife). Mit leerem Akku schaltet sich das Board also nach etwa 10 s selbst ab. Das ist kein Fehler.
 
 ## 6. Bauen, Flashen, Sichern, Wiederherstellen
 
@@ -161,7 +162,9 @@ Ergebnis: `build/uboot_ble.hex`. Er muss unter `0x4000` bleiben.
 
 ### Flashen (ST-Link V2, OpenOCD aus Homebrew, ohne `sudo`)
 
-Das Board muss eingeschaltet sein; der ST-Link versorgt es nicht.
+Das Board muss eingeschaltet sein. Ist der 3,3-V-Pin des ST-Link mit angeschlossen, versorgt er das Board aber mit: Es läuft dann auch bei offenem Lastschalter weiter, und die Akkumessung zeigt etwa 3,2 V, die über den Spannungsregler rückwärts eingespeist werden (am 15.12.2026 so beobachtet). Für Messungen nur SWDIO, SWCLK und GND anschließen.
+
+Taster SW1: Am 15.12.2026 schaltete er nicht mehr, vermutlich wegen Flux von der Lötbrücke. Mit Isopropanol gespült und mehrmals gedrückt, danach ging er wieder. Messpunkte für den Strompfad vom Akku bis zum Lastschalter: `hardware-v4.52/akku-strompfad.html`.
 
 App:
 
@@ -227,28 +230,73 @@ Stand nach den Änderungen:
 
 ### Firmware
 
-- [ ] **Treiber für den LSM6DS3TR-C fehlt.** Die Firmware initialisiert einen BMI160 (`bmi160.c`), auf v4.52 sitzt aber ein LSM6DS3TR-C. Die Pins passen: CS auf P0.11, INT auf P0.10, gemeinsamer SPI-Bus.
-- [ ] **I2C im LSM6DS3 abschalten:** In `CTRL4_C` muss `I2C_disable` gesetzt werden. Sonst wertet der Sensor den SPI-Verkehr zum MCP3911 auf SCLK und COPI als I2C aus und kann COPI auf Low ziehen.
+- [ ] **EKG-Änderungen flashen und testen** (siehe unten).
+- [x] **Treiber für den LSM6DS3TR-C** (`lsm6ds3.c/.h`, 15.12.2026, gebaut, noch nicht auf dem Board getestet):
+  - `bmi160_init` liest das WHO_AM_I-Register (0x6A). Ist ein LSM6DS3 verbaut, leiten alle `bmi160_*`-Funktionen an `lsm6ds3.c` weiter, und die Daten landen im selben `sBMI160`-Struct. Ältere Boards mit BMI160 laufen unverändert.
+  - Einstellungen wie beim BMI160: ±4 g und 500 °/s, beide mit 52 Hz. Gyro und Beschleunigung stehen in derselben Reihenfolge (0x22–0x2D) wie beim BMI160, daher nutzt der Treiber die bestehende Auswertung `bmi160_read_cplt`. Nur der Gyro-Umrechnungsfaktor ist eigen (17,5 m°/s pro LSB).
+  - **I2C wird abgeschaltet** (`CTRL4_C` = `I2C_disable`), und das IMU wird in `main.c` jetzt **vor** dem MCP3911 initialisiert. So kann der Sensor den SPI-Verkehr zum ADC nicht mehr als I2C missverstehen.
+  - Temperatur, Abschalten und die nicht blockierende Neu-Initialisierung (`reinit`) sind mit umgesetzt.
+  - **Auf dem Board prüfen:** Beim Start blinkt kein Rot-Gelb-Fehlercode mehr, und Beschleunigung und Schritte kommen in der App an.
+- [ ] Bewegung als Kennzeichen für gestörte EKG-Abschnitte nutzen (die Daten stehen jetzt bereit).
 - [ ] Neue App mit Tasterlogik flashen und testen (siehe Abschnitt 5).
 
-### EKG-Artefakte bei Berührung (Analyse, noch nichts umgesetzt)
+### EKG-Artefakte bei Berührung
 
 Beobachtung: Schon leichte Berührung des Geräts erzeugt Ausschläge im EKG, und die Genauigkeit schwankt stark.
 
-Wahrscheinliche Ursachen:
+Ursachen:
 
-1. **Die Verstärkung ist sehr hoch.** Der MCP3911 läuft mit Verstärkung 32 (`mcp.gain = 0b101` in `mcp3911_init`). Der Messbereich ist damit nur etwa ±15 mV, und jede Verschiebung des Hautkontakts bringt den ADC an den Anschlag.
-2. **CH0+ hat keine DC-Vorspannung.** Nach dem Koppelkondensator C6 (10 µF) hängt CH0+ nur an den Leckströmen der Dioden in D1 (BAV99). Nach einem Sprung kehrt die Grundlinie deshalb sehr langsam zurück.
-3. **Zwei-Elektroden-Aufbau mit unsymmetrischen Eingängen.** E+ geht hochohmig auf den Puffer U9, E− über 100 kΩ auf die Vorspannung von U8. Gleichtaktstörungen, etwa wenn man das Gerät anfasst, werden dadurch zum Teil als Differenzsignal gemessen.
+1. **Die Verstärkung war sehr hoch.** Der MCP3911 lief mit Verstärkung 32 und 16 Bit. Eine Verschiebung des Hautkontakts von wenigen 10 mV brachte den ADC an den Anschlag.
+2. **CH0+ hat keine DC-Vorspannung.** Nach C6 (10 µF) hängt CH0+ nur an den Leckströmen von D1 (BAV99). Nach einem Sprung kehrt die Grundlinie sehr langsam zurück. Das lässt sich nur in der Hardware beheben.
+3. **Der R-Zacken-Detektor hatte keinen Artefaktschutz.** Ein Artefakt
+   - erzeugte selbst falsche Herzschläge, weil seine Flanken wie ein R-Zacken aussehen,
+   - und setzte die Schwellen `dv_p_peak`/`dv_n_peak` so hoch, dass echte Schläge danach 4–10 s lang unter der Schwelle blieben. Die Schwellen sinken nur mit Faktor 0,9992 pro Sample.
 
-Was ohne neues Board möglich ist:
+4. **Der Netzfilter hat das Zittern selbst verstärkt.** Das ist die Hauptursache für das Zittern im Rohsignal. Der adaptive 50/60-Hz-Notch in `push_mcp_filter` zieht eine langsam nachgeführte Sinusschwingung ab (Zeitkonstante etwa 0,4 s). Bei einer Berührung
+   - macht er aus einem Sprung im Signal selbst ein 50-Hz-Zittern. Simuliert: bei 5.000 Einheiten Sprung etwa 150 Einheiten Spitze-Spitze, über rund 0,5 s. Ein R-Zacken hat etwa 250–300 Einheiten.
+   - braucht er etwa 0,5–1 s, bis er stärkeres Brummen durch die Hand nachgeführt hat. Bis dahin geht es fast ungefiltert durch.
+   - Oberwellen (100/150 Hz) filtert er nie.
 
-- Verstärkung auf 4–8 senken und dafür die Überabtastung (OSR) erhöhen.
-- Einen steileren digitalen Hochpass bei etwa 0,5 Hz einsetzen.
-- Erkennen, wenn der ADC am Anschlag ist oder das DC-Signal auf CH1 springt, und in dieser Zeit keine Herzschläge zählen.
-- Mit dem LSM6DS3-Treiber zusätzlich Bewegungen erkennen und Herzschläge bei Bewegung verwerfen.
+**Umgesetzt (15.12.2026, noch nicht committet, noch nicht auf dem Board getestet):**
 
-Für eine neue Board-Revision: einen Widerstand von etwa 10 MΩ von CH0+ nach CH0− als DC-Pfad vorsehen.
+- **Netzfilter** (`mcp3911.c`, `mains_comb`):
+  - Statt des adaptiven Notch mittelt ein Kammfilter über genau eine Netzperiode: 19,52 Samples bei 50 Hz, 16,27 bei 60 Hz. Damit verschwinden 50 Hz und alle Oberwellen sofort, und bei Sprüngen schwingt nichts nach.
+  - Die alten Sinus-Schätzer entscheiden nur noch, ob 50 oder 60 Hz anliegen, mit Hysterese.
+  - Simuliert mit Sprung, dreifachem Brummen und 150-Hz-Oberwelle: Nach 1–2 s bleiben **5 statt 414** Einheiten Restzittern übrig. Direkt bei der Berührung ist es nur während der 20 ms des Fensters kurz unruhig.
+  - Preis: Der R-Zacken wird etwa 15 % flacher, und hochfrequente Anteile über etwa 25 Hz werden gedämpft. Für Herzfrequenz und HRV spielt das keine Rolle.
+- **ADC** (`mcp3911.c/.h`):
+  - CH0 läuft mit Verstärkung 8 statt 32 und beide Kanäle mit 24 statt 16 Bit. Der SPI-Lesezugriff ist entsprechend 6 statt 4 Byte lang.
+  - Die Werte werden auf die alten Einheiten zurückgerechnet (`MCP_ECG_GAIN_SCALE`). App und Schwellen sehen also dieselben Zahlen, aber der Messbereich ist 4× größer, bei gleicher Auflösung.
+  - Für die Funkübertragung werden die Werte auf int16 begrenzt (`clamp_int16` in `ecg_processor.c`).
+- **Artefaktschutz** (`r_detector.c`):
+  - Der Detektor lernt die typische Größe eines R-Zackens aus bestätigten Schlägen (`r_amp`).
+  - Ist eine Flanke mehr als 5× so groß (`ARTIFACT_RATIO`) oder ist der ADC am Anschlag, gilt das als Artefakt. Dann werden bis 300 ms danach (`ARTIFACT_HOLD_MS`) keine Schläge erkannt.
+  - Das RR-Intervall über das Artefakt hinweg wird verworfen.
+  - Danach starten die Schwellen bei 0,6 × `r_amp`, statt langsam von der Artefaktgröße herunterzusinken.
+  - Dauert ein „Artefakt“ länger als 3 s ohne Übersteuerung, lernt der Detektor die Zackengröße neu (`ARTIFACT_RELEARN_MS`). Das greift, wenn das Signal selbst dauerhaft größer geworden ist.
+
+**Test mit dem Replay-Tool:**
+
+- **Testsignal:** synthetisches EKG, 4 min bei 976 Hz, 298 bekannte Schläge, dazu 11 simulierte Berührungen mit 3.000 bis 60.000 Einheiten Sprung.
+
+| | RR gesamt | falsche RR | Erholung nach Berührung |
+|---|---|---|---|
+| Alt, 16 Bit/x32 | 215 | 7 | 4,4–9,6 s |
+| Neu, 24 Bit/x8 | 265 | 0 | 1,3–2,2 s |
+
+- **Ohne Artefakte:** beide Versionen 296/296 korrekt.
+- **Echte Aufnahmen** (`data/ecg_5m.csv`): Die Ergebnisse sind identisch, der Schutz löst also nicht fälschlich aus.
+
+**Auf dem Board prüfen:**
+
+1. Kommen nach dem Flashen plausible EKG-Werte in der App an? Sind die 24-Bit-Lesung und die Skalierung richtig, liegt die Amplitude im gleichen Bereich wie vorher.
+2. Gerät anfassen: Die Herzfrequenz darf nicht springen, und nach etwa 2 s kommen wieder Schläge.
+
+**Noch offen:**
+
+- [ ] Auf der echten Aufnahme `data/ecg_5m.csv` erkennt der Detektor nur etwa die Hälfte der Schläge (Median-RR etwa 1,2 s, sichtbar sind etwa 0,7 s). Die Aufnahme kam in Paketen mit Lücken und hat nicht 976 Hz (etwa 355 Samples/s). Für eine echte Bewertung braucht es eine Aufnahme mit voller Rate direkt vom Gerät, idealerweise mit Berührungen.
+- Korrektur: Ein 10-MΩ-Widerstand von CH0+ nach CH0− ist **nicht** nötig. Der MCP3911 hat selbst nur etwa 36–38 kΩ Eingangswiderstand (Verstärkung 8–16; bei langsamerem ADC-Takt mehr), zusammen mit C6 ergibt das einen Hochpass um etwa 0,4 Hz.
+- Reibung an Kleidung: Die Ursache ist die unsymmetrische Eingangsschaltung, siehe das Konzept für v4.6 in `uECG_pcb/docs/v4.6-konzept.md`.
 
 ## 9. Board-Ansichten und Messpunkte
 

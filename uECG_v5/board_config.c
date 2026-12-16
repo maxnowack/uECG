@@ -57,9 +57,11 @@ void board_config_init()
 	}
 	if(board_config.version == 5)
 	{
-		board_config.led_r = 6;
+		//PCB v4.52: red and blue are swapped against the schematic (P0.06 lights blue, P0.08 red),
+		//checked on the board 15.12.2026
+		board_config.led_r = 8;
 		board_config.led_g = 7;
-		board_config.led_b = 8;
+		board_config.led_b = 6;
 		board_config.button = 27;
 		board_config.bat_sense = 2;
 

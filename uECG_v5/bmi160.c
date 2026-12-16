@@ -2,6 +2,7 @@
 #include "leds.h"
 #include "urf_timer.h"
 #include "spim_functions.h"
+#include "lsm6ds3.h"
 
 #define BMI_ERR_REG			0x02
 #define BMI_PMU_STATUS		0x03
@@ -39,6 +40,10 @@
 
 int steps_enabled = 0;
 
+//PCB v4.52 carries an LSM6DS3TR-C instead of the BMI160: detected at init, then the public
+//bmi160_* calls below forward to lsm6ds3.c, which fills the same sBMI160 struct
+static uint8_t imu_is_lsm = 0;
+
 sBMI160 bmi;
 
 void bmi_write_reg8(uint8_t reg, uint8_t value)
@@ -70,7 +75,7 @@ uint8_t bmi160_get_status()
 	return bmi_read_reg8(0x00);
 }
 
-uint8_t bmi_spi_buf[32];
+uint8_t bmi_spi_buf[32]; //also used by lsm6ds3.c
 void bmi160_read_cplt()
 {
 //	NRF_SPIM0->FREQUENCY = 0x80000000; 
@@ -100,6 +105,7 @@ void bmi160_read_cplt()
 
 uint8_t bmi160_read()
 {
+	if(imu_is_lsm) return lsm6ds3_read();
 //	NVIC_DisableIRQ(GPIOTE_IRQn);
 	uint8_t status = bmi_read_reg8(BMI_STATUS);
 //	NVIC_EnableIRQ(GPIOTE_IRQn);
@@ -125,6 +131,7 @@ void bmi160_read_steps()
 
 float bmi160_read_temp()
 {
+	if(imu_is_lsm) return lsm6ds3_read_temp();
 	int16_t temp_val;
 	temp_val = bmi_read_reg16(BMI_TEMPERATURE);
 	bmi.T = 23 + (float)temp_val / 512.0f;
@@ -133,6 +140,7 @@ float bmi160_read_temp()
 
 void bmi160_stop()
 {
+	if(imu_is_lsm) { lsm6ds3_stop(); return; }
 //	lsm_write_reg8(LSM_CTRL1_XL, 0b0); //disabled
 //	lsm_write_reg8(LSM_CTRL2_G, 0b0); //disabled
 
@@ -144,6 +152,7 @@ void bmi160_stop()
 
 void bmi160_resume()
 {
+	if(imu_is_lsm) { lsm6ds3_resume(); return; }
 	NRF_SPI0->ENABLE = 1;
 	delay_ms(1);
 	bmi_write_reg8(BMI_CMD, 0b00010001); //set acc power mode - normal 01
@@ -260,6 +269,13 @@ void bmi160_init(uint8_t pin_CS, uint8_t pin_INT)
 
 	delay_ms(100);
 	
+	imu_is_lsm = lsm6ds3_detect();
+	if(imu_is_lsm)
+	{
+		lsm6ds3_init();
+		return;
+	}
+
 	bmi.rawA2SI = 9.8 * 4.0 / 32768.0;// 4g mode
 	bmi.rawG2SI = 0.000266048;// 500 dps mode
 
@@ -272,11 +288,13 @@ uint32_t bmi160_reinit_time = 0;
 
 void bmi160_reinit_start()
 {
+	if(imu_is_lsm) { lsm6ds3_reinit_start(); return; }
 	bmi160_reinit_stage = 1;
 	bmi160_reinit_time = millis();
 }
 int bmi160_reinit_done()
 {
+	if(imu_is_lsm) return lsm6ds3_reinit_done();
 	uint32_t ms = millis();
 	int long_dt = 50;
 	if(bmi160_reinit_stage == 1)
@@ -380,6 +398,7 @@ int bmi160_reinit_done()
 
 int bmi160_is_ok()
 {
+	if(imu_is_lsm) return lsm6ds3_is_ok();
 	uint8_t who_am_i = bmi_read_reg8(0);
 	if(who_am_i == 0b11010001)
 		return 1;
