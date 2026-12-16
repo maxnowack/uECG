@@ -1,6 +1,6 @@
 # uECG v5 Firmware Map
 
-Bare-metal firmware for the nRF52832-based uECG v5 lives here. The code turns the MCP3911 analog front end and BMI160 IMU into ECG/EMG plus motion streams, pushes them through one of three radios (BLE, 2 Mbps star protocol, or a 250 kbps “Arduino-friendly” link), and relies on the lightweight `urf_lib` SDK located one level up.
+Bare-metal firmware for the nRF52832-based uECG v5 lives here. The code turns the MCP3911 analog front end and BMI160 IMU into ECG/EMG plus motion streams, sends them over BLE through Nordic's SoftDevice S132 (nRF5 SDK 17.1.0 in `../nrf5_sdk/`, workspace `docs/adr/0011-nordic-softdevice-and-secure-dfu.md`). The direct radio modes and the `urf_lib` SDK of the upstream firmware are gone.
 
 ## Key Data Flows at a Glance
 
@@ -17,7 +17,7 @@ Bare-metal firmware for the nRF52832-based uECG v5 lives here. The code turns th
    `main.c` triggers `bmi160_read()` as soon as ECG handling is done. The data callback stored inside `bmi160.c` updates the global `bmi` struct. `process_imu_data()` (`imu_processor.c`) then derives steps and feeds motion summaries used by `data_packing.c` and LED/EMG heuristics.
 
 4. **Radio orchestration**  
-   User button (if enabled) toggles `dev_config.radio_mode` (defined in `board_config.h`). `radio_set_mode()` (`radio_functions.c`) reconfigures the RF front end via `urf_radio` / `urf_ble_peripheral`. Inside the main loop, `radio_process_sending()` consults the selected mode and pulls the appropriate payload builder from `data_packing.c`.
+   BLE only. `ble_link.c` owns the SoftDevice: advertising, the connection, the GATT services and the Buttonless DFU service. Inside the main loop, `radio_process_sending()` (`radio_functions.c`) sends the 488 Hz ECG stream (`ecg_stream.c`) and the side packets from `data_packing.c` through `ble_link`.
 
 5. **Config/state propagation**  
    `board_config.c` owns three global structs: `board_config` (hardware layout), `dev_state` (battery/button/LED overrides), and `dev_config` (persistent user settings). They are referenced from almost every module (LEDs, radio, ECG processing) and act as the central wiring harness.
@@ -35,7 +35,7 @@ Keep this section handy whenever you need to figure out “why does file X touch
     1. Drain MCP samples (`mcp3911_read()` → `process_mcp_data()`), which indirectly updates ECG/HRV/EMG globals.  
     2. Refresh IMU/step counts (`bmi160_read()`, `process_imu_data()`).  
     3. Periodically call `radio_process_sending()` while updating the watchdog and battery guard.  
-  - The commented-out button handler shows how `process_btn_short()`/`process_btn_long()` switch `dev_config.radio_mode`/`dev_config.signal_measurement_mode`, then immediately call `radio_set_mode()` or `mcp_fft_mode()`—that inter-file link matters if you re-enable buttons.
+  - The button is handled in `ui.c` (power on and off, status blink, settings window); `../docs/bedienung.md` describes it.
 
 ### Board support & hardware control
 
@@ -76,29 +76,25 @@ Keep this section handy whenever you need to figure out “why does file X touch
 - **`r_detector.c` / `r_detector.h`**  
   - Implements an adaptive, polarity-agnostic slope detector. Once `r_detector_step()` confirms a beat, it calls `push_RR()` (declared in `ecg_processor.h`) and `leds_pulse_default()` (from `leds.h`).  
   - Maintains decimation state (`r_detector.dec_p`, `r_detector.v_dec`) consumed by `ecg_processor.c` when down-sampling into BLE buffers.  
-  - Because it references `millis()` (`urf_timer`) and `leds`, ensure those modules are initialized before the first MCP sample arrives (which `main.c` already does).
+  - Because it references `millis()` (`time_base.c`) and `leds`, ensure those modules are initialized before the first MCP sample arrives (which `main.c` already does).
 - **`fft_opt.c` / `fft_opt.h`**  
   - Contains the optimized 64-point radix-8 butterfly used exclusively by EMG mode (`mcp_fft_process`). No other module should call it directly; look into `mcp3911.c` if you need to adjust FFT sizing.
 
 ### Data formatting & radios
 
 - **`data_packing.c` / `data_packing.h`**  
-  - Serves four consumers: 32-byte RF (`data_prepare_packet_r32`), 64-byte star protocol (`data_prepare_packet_r64`), BLE advertising payloads, and BLE connection packets (`data_prepare_ble_conn`). Each routine pulls from the same global state (`board_config.unit_id`, `dev_state.battery_mv`, `ecg_params`, `hrv_params`, `emg_params`, `bmi`).  
-  - Compression helpers like `encode_16_8()` and delta encoding for BLE short packets live here; if you change the size of BLE notifications in `radio_functions.c`, update the packers to match.  
-  - Maintains a handful of static counters (`packet_id`, `param_send_id`, `bin_send_id`) that keep radio payloads redundant enough to survive packet loss. These counters are reset only on power-up, so reusing this module elsewhere requires manual initialization.
+  - Builds the side packets that go beside the ECG stream (`data_prepare_ble_side()`: settings, IMU and RR, beats, HRV, link diagnostics) and the BLE connection packets (`data_prepare_ble_conn()`); the packet types are documented in the enum at the top.
 - **`radio_functions.c` / `radio_functions.h`**  
-  - Wraps all radio modes with a single API: `radio_set_mode()` (called from `main.c` and button handlers) rewires the Nordic radio, while `radio_process_sending()` (called inside the main loop) checks which transport is active and pulls buffers from `data_packing.c`.  
-  - BLE specifics: `radio_fill_ble_services()` builds GAP/Heart Rate/Battery + a custom uECG service via `urf_ble_peripheral`. Characteristics share state with other modules—for example, `heart_rate_ch` reads from `ecg_params`, `battery_lvl_ch` reads from `dev_state`, and the custom ECG characteristic copies `data_get_ble_ecg_ch()`.  
-  - Direct RF modes rely on `urf_radio` (`rf_init`, `rf_send`) or `urf_star_protocol` (`star_queue_send`). These functions are declared in `../urf_lib`, so look there if you need to extend channel maps or timing.
+  - `radio_fill_ble_services()` (called from `main.c`) starts `ble_link`; if the SoftDevice refuses to start, the firmware reboots into the update mode, so the app can always reach the sensor. `radio_process_sending()` (main loop) paces the stream and the side packets and handles commands from the app.
+- **`ble_link.c` / `ble_link.h`**  
+  - The only module that talks to the SoftDevice. Keeps the service and characteristic UUIDs and their order from the upstream firmware, so the app sees no change.
 
 ### Build & tooling
 
 - **`Makefile`**  
-  Knows about every source file in this directory plus the supporting `urf_lib` sources. It defines `SDK_ROOT := ../urf_lib/nrf_usdk52` and uses `uECG_nrf52.ld`, so any new module should be added to `SRC_FILES` here.
-- **`uECG_nrf52.ld`**  
-  Places the firmware at flash origin `0x4000` (to leave bootloader space) and 64 KB of RAM, then includes `nrf5x_common.ld`. Modify this file if you add logging sections or need a different memory split.
-- **`rfupload.sh`**  
-  Convenience uploader for the USB bootloader path (`node cmd_fw_uploader_mk2.js build/uECG5.bin`). Depends on the node project living at `~/robotics/uECG/nodejs_bootloader_usb/`.
+  Based on the nRF5 SDK's `Makefile.common`; lists every source file in this directory and the SDK modules it needs, and links with `uECG_sd.ld`. Add any new module to `SRC_FILES` here.
+- **`uECG_sd.ld`**  
+  Places the firmware after the SoftDevice (flash `0x26000`, RAM `0x20004800`) and below its settings page at `0x77000`. The full flash map is in `../docs/hardware-v4.52.md` §1.
 - **`uECG.project`**  
   CodeLite project pointing to this repo; its custom build steps simply run `make` inside `uECG_v5/`.
 - **`build/`**  
@@ -106,15 +102,15 @@ Keep this section handy whenever you need to figure out “why does file X touch
 
 ### External dependencies (outside this folder)
 
-- `../urf_lib/` – lightweight SDK covering timers (`urf_timer`), BLE (`urf_ble_peripheral`, `urf_ble_att_process`, `urf_ble_encryption`, `urf_ble_smp_process`), radio primitives (`urf_radio`, `urf_star_protocol`), and utilities reused throughout `main.c`/`radio_functions.c`.  
+- `../nrf5_sdk/` – Nordic's nRF5 SDK with the SoftDevice, fetched by `../scripts/fetch-nrf5-sdk.sh` and never edited.  
+- `../bootloader/` – the Secure DFU bootloader; firmware reaches a sensor only as a signed package through it (`../AGENTS.md`).  
 - `../build.sh` – runs `make clean && make` inside the Podman toolchain image and produces fresh binaries under `uECG_v5/build/`.  
-- `../upload.sh` – flashes `build/uECG5.hex` via OpenOCD + ST-Link (requires the board in bootloader mode).
+- `../scripts/flash-nordic-stack.sh` – moves a sensor onto the SoftDevice and the bootloader once, by ST-Link.
 
 ## Locating Specific Behavior Quickly
 
 | Feature | Primary files | Hidden dependencies |
 | --- | --- | --- |
-| Switch BLE ↔ direct RF | `main.c` (`process_btn_short`, `radio_set_mode`) | `board_config.h` enums, `radio_functions.c` mode handling, LED feedback in `main.c` |
 | EMG mode & FFT spectrum | `main.c` (`process_btn_long`), `ecg_processor.c` (EMG branch), `mcp3911.c` (FFT buffers), `fft_opt.c` | `data_packing.c` EMG packet builders, LED color mapping in `ecg_processor.c` |
 | Beat detection / HRV | `r_detector.c`, `ecg_processor.c` | `leds.c` (beat flashes), `data_packing.c` (RR/HRV exports), BLE heart-rate characteristic in `radio_functions.c` |
 | IMU step counter | `bmi160.c`, `imu_processor.c` | Shared `bmi` struct consumed by `data_packing.c`, watchdog logic in `main.c` (reinit path) |

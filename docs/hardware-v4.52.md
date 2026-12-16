@@ -1,6 +1,6 @@
 # uECG Board v4.52: Analyse, Fixes und offene Punkte
 
-Stand: 15.12.2026. Diese Notizen fassen zusammen, was beim Durchsehen von Board v4.52, Bootloader und Firmware herausgekommen ist: was geändert wurde, was noch offen ist und wie man flasht oder den alten Stand wiederherstellt.
+Stand: 16.12.2026 (Umstieg auf Nordics Stack). Diese Notizen fassen zusammen, was beim Durchsehen von Board v4.52, Bootloader und Firmware herausgekommen ist: was geändert wurde, was noch offen ist und wie man flasht oder den alten Stand wiederherstellt.
 
 ## Inhalt
 
@@ -21,16 +21,21 @@ Stand: 15.12.2026. Diese Notizen fassen zusammen, was beim Durchsehen von Board 
 | Was | Pfad | Herkunft |
 |---|---|---|
 | Firmware (App) | `~/code/sicksinus-suite/uECG/uECG_v5` | Fork `maxnowack/uECG` von `ultimaterobotics/uECG` |
-| Mikro-SDK | `~/code/sicksinus-suite/uECG/urf_lib` | Teil des Repos `maxnowack/uECG`, übernommen aus `ultimaterobotics/urf_lib` (Stand `66f96d8`) |
-| Bootloader | `~/code/sicksinus-suite/uECG_bootloader/ultimate_bootloader_wBLE` | Klon von `ultimaterobotics/uECG_bootloader`. `urf_lib` ist ein Symlink auf `../uECG/urf_lib` |
+| SDK und Bluetooth-Stack | `~/code/sicksinus-suite/uECG/nrf5_sdk` | Nordics nRF5 SDK 17.1.0 mit SoftDevice S132 7.2.0, geholt von `scripts/fetch-nrf5-sdk.sh`, nicht eingecheckt |
+| Bootloader | `~/code/sicksinus-suite/uECG/bootloader` | Nordics Secure-DFU-Bootloader, aus dem SDK-Beispiel gebaut. Der alte Bootloader (`uECG_bootloader`) und `urf_lib` sind seit dem Umstieg nicht mehr im Einsatz |
 | PCB (KiCad) | `~/code/sicksinus-suite/uECG_pcb/uECG_v4_52_lsm_tlv` | Klon von `ultimaterobotics/uECG_pcb` |
 | Flash-Sicherung | `~/code/sicksinus-suite/uECG/flash_backup/` | Ausgelesen am 15.12.2026, vor dem ersten Flashen |
 
 Speicheraufteilung im nRF52832 (512 KB Flash):
 
-- `0x0000–0x3FFF`: Bootloader (16 KB)
-- `0x4000–0x7EFFF`: App (`uECG5.hex`)
-- `0x7F000–0x7FFFF`: Laufzeit-Einstellungen der Firmware (letzte Seite, `settings_store.c`); der Bootloader löscht beim Update nur die Seiten unter `0x40000`
+- `0x00000–0x00FFF`: MBR (Teil der SoftDevice)
+- `0x01000–0x25FFF`: SoftDevice S132 7.2.0
+- `0x26000–0x76FFF`: App (`uECG5_sd.hex`); beim Update liegt die neue Version vorübergehend in der oberen Hälfte (Dual Bank)
+- `0x77000–0x77FFF`: Laufzeit-Einstellungen der Firmware (`settings_store.c`); der Bootloader lässt diese Seite beim Update stehen (`NRF_DFU_APP_DATA_AREA_SIZE`)
+- `0x78000–0x7DFFF`: Secure-DFU-Bootloader (24 KB)
+- `0x7E000–0x7FFFF`: MBR-Parameter und Bootloader-Einstellungen
+
+Die Aufteilung vor dem Umstieg (alter Bootloader ab `0x0`, App ab `0x4000`) gilt nur noch für die Sicherungen in `flash_backup/`.
 
 ## 2. Welches Board ist das?
 
@@ -70,6 +75,8 @@ IC3 EN ← U3 (74AHC1G32, ODER) ← SYS_ON (nRF P0.24)  oder  BT_OUT (Taster SW1
 - Die RGB-LED D2 wird von der Firmware gesteuert und zeigt nichts zum Laden an.
 
 ## 4. Das Ein/Aus-Problem und der Bootloader-Fix
+
+Dieser Abschnitt beschreibt den alten Bootloader, den es seit dem Umstieg auf Nordics Stack nicht mehr gibt. Der neue Bootloader hält `SYS_ON` (P0.24) gleich als Erstes (`bootloader/main.c`), damit tritt das Problem nicht mehr auf. Die Ursache bleibt hier stehen, weil jede künftige Firmware und jeder künftige Bootloader dieselbe Selbsthaltung braucht.
 
 ### Symptom
 
@@ -145,41 +152,28 @@ cd ~/code/sicksinus-suite/uECG && podman build -t arm-none-eabi-gcc docker/
 
 ### Firmware bauen
 
-GCC 14 bricht bei altem Code ab (`int-conversion`, `implicit-function-declaration`). Die Kompatibilitäts-Flags werden über `OPT` übergeben; das Makefile bleibt unverändert:
-
 ```bash
-cd ~/code/sicksinus-suite/uECG && podman run --rm -v "$PWD":/data arm-none-eabi-gcc sh -c "cd uECG_v5 && make clean && make OPT='-O3 -Os -std=gnu17 -Wno-error=int-conversion -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types'"
+cd ~/code/sicksinus-suite/uECG && ./scripts/fetch-nrf5-sdk.sh   # einmal
+podman run --rm -v "$PWD":/data arm-none-eabi-gcc sh -c "cd uECG_v5 && make clean && make"
 ```
 
-Ergebnis: `uECG_v5/build/uECG5.hex`, Adressen `0x4000–0xCCC0`.
+Ergebnis: `uECG_v5/build/uECG5_sd.hex`. Auf den Sensor kommt die Firmware nur als signiertes Update aus der App: `../sicksinus/scripts/bundle-uecg-firmware.sh` baut sie, signiert sie mit dem Schlüssel aus dem Schlüsselbund des Macs und legt sie in die App. Per Kabel allein lässt sich die App nicht aufspielen: Der Bootloader prüft sie gegen die Prüfsumme in seinen Einstellungen und startet eine fremde nicht.
 
 ### Bootloader bauen
 
 ```bash
-cd ~/code && podman run --rm -v "$PWD":/data arm-none-eabi-gcc sh -c "cd uECG_bootloader/ultimate_bootloader_wBLE && make clean && make"
+cd ~/code/sicksinus-suite/uECG && podman run --rm -v "$PWD":/data arm-none-eabi-gcc sh -c "cd bootloader && make"
 ```
 
-Ergebnis: `build/uboot_ble.hex`. Er muss unter `0x4000` bleiben.
+Ergebnis: `bootloader/_build/nrf52832_xxaa_s132.hex`, ab `0x78000`. `scripts/flash-nordic-stack.sh` baut ihn selbst.
 
-### Flashen (ST-Link V2, OpenOCD aus Homebrew, ohne `sudo`)
+### ST-Link
 
-Das Board muss eingeschaltet sein. Ist der 3,3-V-Pin des ST-Link mit angeschlossen, versorgt er das Board aber mit: Es läuft dann auch bei offenem Lastschalter weiter, und die Akkumessung zeigt etwa 3,2 V, die über den Spannungsregler rückwärts eingespeist werden (am 15.12.2026 so beobachtet). Für Messungen nur SWDIO, SWCLK und GND anschließen.
+Das Board muss eingeschaltet sein. Ist der 3,3-V-Pin des ST-Link mit angeschlossen, versorgt er das Board aber mit: Es läuft dann auch bei offenem Lastschalter weiter, und die Akkumessung zeigt etwa 3,2 V, die über den Spannungsregler rückwärts eingespeist werden (am 15.12.2026 und 16.12.2026 so beobachtet; die App zeigt dann einen fast leeren Akku). Für Messungen nur SWDIO, SWCLK und GND anschließen, und den ST-Link nach dem Flashen abziehen.
 
 Taster SW1: Am 15.12.2026 schaltete er nicht mehr, vermutlich wegen Flux von der Lötbrücke. Mit Isopropanol gespült und mehrmals gedrückt, danach ging er wieder. Messpunkte für den Strompfad vom Akku bis zum Lastschalter: `hardware-v4.52/akku-strompfad.html`.
 
-App:
-
-```bash
-openocd -f interface/stlink.cfg -f target/nrf52.cfg -c init -c "reset halt" -c "flash write_image erase uECG_v5/build/uECG5.hex" -c "verify_image uECG_v5/build/uECG5.hex" -c "reset run" -c exit
-```
-
-Bootloader (aus `ultimate_bootloader_wBLE`):
-
-```bash
-openocd -f interface/stlink.cfg -f target/nrf52.cfg -c init -c "reset halt" -c "flash write_image erase build/uboot_ble.hex" -c "verify_image build/uboot_ble.hex" -c "reset run" -c exit
-```
-
-`flash write_image erase` löscht nur die Flash-Seiten, die das Image belegt. Bootloader und App überschreiben sich deshalb nicht gegenseitig.
+Gebraucht wird der ST-Link nur noch für den Umstieg und als letzter Ausweg (z. B. ein verlorener Signier-Schlüssel, ADR 0011).
 
 ### Umstieg auf Nordics Stack (einmal pro Sensor)
 
