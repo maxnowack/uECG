@@ -100,3 +100,4 @@ void mcp_fft_mode(int onoff);
 int mcp_fft_process();
 float *mcp_fft_get_spectr();
 float sqrt_fast(float x);
+uint32_t mcp3911_missed(void); //data-ready pulses no read followed, since start (mcp3911.c)

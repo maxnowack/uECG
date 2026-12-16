@@ -9,9 +9,7 @@
 #include "leds.h"
 #include "ecg_processor.h"
 #include "urf_timer.h"
-#include "urf_radio.h"
-#include "urf_ble_peripheral.h"
-#include "ble_const.h"
+#include "nrf_soc.h"
 #include "board_config.h"
 #include "radio_functions.h"
 #include "spim_functions.h"
@@ -31,69 +29,27 @@ static void sleep_until_event()
 	__set_FPSCR(__get_FPSCR() & ~0x9Fu);
 	(void)__get_FPSCR();
 	NVIC_ClearPendingIRQ(FPU_IRQn);
-	//the first WFE sleeps, or returns at once for an event that came while the
-	//loop ran; SEV + WFE then clear the event register for the next round
-	__WFE();
-	__SEV();
-	__WFE();
+	sd_app_evt_wait(); //the SoftDevice's sleep: returns at once for an event that came while the loop ran
 }
-
-//openocd -f interface/stlink-v2.cfg -f target/nrf52.cfg
-//flash write_image erase _build/nrf52832_xxaa.hex
 
 int battery_mv = 3500; //by default non zero to prevent power off before actual measurement
 int battery_low_threshold = 3200;
-
-void fast_clock_start()
-{
-	NRF_CLOCK->EVENTS_HFCLKSTARTED = 0;
-	NRF_CLOCK->TASKS_HFCLKSTART = 1;
-	while (NRF_CLOCK->EVENTS_HFCLKSTARTED == 0) {}
-}
-void slow_clock_start()
-{
-	NRF_CLOCK->LFCLKSRC = 0;
-	NRF_CLOCK->TASKS_LFCLKSTART = 1;
-	while (NRF_CLOCK->EVENTS_LFCLKSTARTED == 0) {}
-}
-void fast_clock_stop()
-{
-	slow_clock_start();
-	NRF_CLOCK->TASKS_HFCLKSTOP = 1;
-}
-
-void switch_to_ble()
-{
-	rf_disable();
-	ble_init_radio();
-}
-
-void switch_to_fr32()
-{
-	rf_disable();
-//	fr_poweroff();
-	rf_init(21, 1000, 0);
-	rf_listen();
-}
-
-void switch_to_fr64()
-{
-	rf_disable();
-//	fr_poweroff();
-	rf_init(21, 1000, 3);
-	rf_listen();
-}
 
 int main(void)
 {
 	int init_ok = 1;
 
-	fast_clock_start();
-	time_start();
 	board_config_init();
 	device_config_init();
-	board_power_on();
+	board_power_on(); //latches SYS_ON and enables the DC/DC converter before the SoftDevice owns POWER
 	board_analog_on();
+	//the SoftDevice owns the clocks from here: the crystal for the radio, and
+	//for the ADC clock (TIMER1) and millis() (TIMER2), requested to run always
+	radio_fill_ble_services();
+	sd_clock_hfclk_request();
+	uint32_t hfclk_running = 0;
+	while(!hfclk_running) sd_clock_hfclk_is_running(&hfclk_running);
+	time_start();
 
 	leds_init(board_config.led_r, board_config.led_g, board_config.led_b, board_config.out_driver);
 
@@ -123,9 +79,6 @@ int main(void)
 	delay_ms(100);
 
 	ecg_processor_init();
-
-	radio_fill_ble_services();
-	radio_set_mode(dev_config.radio_mode);
 
 	settings_store_init(); //saved runtime settings: gyroscope, skin channel, LED
 
@@ -193,8 +146,8 @@ int main(void)
 			{
 				bmi160_read();
 				process_imu_data(&bmi);
-				bmi.T = 0.25f*NRF_TEMP->TEMP;
-				NRF_TEMP->TASKS_START = 1;
+				int32_t temp_quarters = 0;
+				if(sd_temp_get(&temp_quarters) == NRF_SUCCESS) bmi.T = 0.25f*temp_quarters;
 				bmi.imu_read_time = ms;
 				static int prev_bmi_ax = 0;
 				static int prev_bmi_ay = 0;

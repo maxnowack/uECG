@@ -5,13 +5,14 @@
 #include "spim_functions.h"
 #include "urf_timer.h"
 #include "nrf.h"
-#include "urf_ble_peripheral.h"
+#include "ble_link.h"
+#include "nrf_soc.h"
 #include "ecg_stream.h"
 
-//The last flash page (nRF52832: 512 KB, 4 KB pages). The linker script
-//ends the application before it, and the bootloader erases only the pages
-//an uploaded image needs, below 0x40000 (uECG_bootloader main.c).
-#define SETTINGS_PAGE_ADDR	0x7F000u
+//The page below the Secure DFU bootloader (uECG_sd.ld): the application
+//ends before it, and the bootloader keeps it as application data through
+//an update (workspace docs/adr/0011-nordic-softdevice-and-secure-dfu.md).
+#define SETTINGS_PAGE_ADDR	0x77000u
 #define STATUS_PERIOD_MS	2000
 
 static sDeviceSettings settings;
@@ -25,36 +26,63 @@ static uint8_t rx_buf[24];
 static int rx_len = 0;
 static volatile uint8_t rx_pending = 0;
 
-static void flash_wait(void)
+//Saving goes through the SoftDevice, which fits the erase and the write
+//between its radio events and reports each with a SoC event
+//(settings_store_flash_done). Erasing still stalls the CPU for about
+//85 ms, so the ECG loses that stretch; only an explicit save from the app
+//does it.
+typedef enum { FLASH_IDLE, FLASH_ERASE, FLASH_ERASING, FLASH_WRITING } eFlashStep;
+static eFlashStep flash_step = FLASH_IDLE;
+static uint16_t flash_features;
+static uint32_t flash_words[DS_RECORD_SIZE / 4];
+static volatile uint8_t flash_event = 0;
+static volatile uint8_t flash_ok = 0;
+
+void settings_store_flash_done(int success)
 {
-	while(NRF_NVMC->READY == NVMC_READY_READY_Busy) {}
+	flash_ok = success;
+	flash_event = 1;
 }
 
-//Erasing stalls the CPU for about 85 ms: the ECG loses that stretch, and
-//the BLE link may miss a connection event (the supervision timeout is 2 s).
-//Only an explicit save from the app does it.
-static int flash_save(uint16_t features)
+static void flash_save_start(uint16_t features)
 {
 	uint8_t rec[DS_RECORD_SIZE];
 	ds_encode_record(features, rec);
-
-	NRF_NVMC->CONFIG = NVMC_CONFIG_WEN_Een << NVMC_CONFIG_WEN_Pos;
-	flash_wait();
-	NRF_NVMC->ERASEPAGE = SETTINGS_PAGE_ADDR;
-	flash_wait();
-	NRF_NVMC->CONFIG = NVMC_CONFIG_WEN_Wen << NVMC_CONFIG_WEN_Pos;
-	flash_wait();
-	volatile uint32_t *dst = (volatile uint32_t *)SETTINGS_PAGE_ADDR;
 	for(int w = 0; w < DS_RECORD_SIZE / 4; w++)
-	{
-		dst[w] = (uint32_t)rec[w*4] | ((uint32_t)rec[w*4+1] << 8) | ((uint32_t)rec[w*4+2] << 16) | ((uint32_t)rec[w*4+3] << 24);
-		flash_wait();
-	}
-	NRF_NVMC->CONFIG = NVMC_CONFIG_WEN_Ren << NVMC_CONFIG_WEN_Pos;
-	flash_wait();
+		flash_words[w] = (uint32_t)rec[w*4] | ((uint32_t)rec[w*4+1] << 8) | ((uint32_t)rec[w*4+2] << 16) | ((uint32_t)rec[w*4+3] << 24);
+	flash_features = features;
+	flash_step = FLASH_ERASE;
+}
 
+static void flash_finish(int ok)
+{
 	uint16_t check = 0;
-	return ds_decode_record((const uint8_t *)SETTINGS_PAGE_ADDR, &check) && check == features;
+	ok = ok && ds_decode_record((const uint8_t *)SETTINGS_PAGE_ADDR, &check) && check == flash_features;
+	ds_saved(&settings, ok);
+	flash_step = FLASH_IDLE;
+	status_pending = 1;
+}
+
+static void flash_tick(void)
+{
+	if(flash_step == FLASH_ERASE)
+	{
+		flash_event = 0;
+		uint32_t err = sd_flash_page_erase(SETTINGS_PAGE_ADDR / 4096);
+		if(err == NRF_SUCCESS) flash_step = FLASH_ERASING;
+		else if(err != NRF_ERROR_BUSY) flash_finish(0);
+		return;
+	}
+	if(!flash_event) return;
+	flash_event = 0;
+	if(flash_step == FLASH_ERASING)
+	{
+		if(!flash_ok) { flash_finish(0); return; }
+		if(sd_flash_write((uint32_t *)SETTINGS_PAGE_ADDR, flash_words, DS_RECORD_SIZE / 4) == NRF_SUCCESS)
+			flash_step = FLASH_WRITING;
+		else flash_finish(0);
+	}
+	else if(flash_step == FLASH_WRITING) flash_finish(flash_ok);
 }
 
 //SPI writes to the IMU and the ADC share the bus with the ADC's sample
@@ -130,12 +158,13 @@ void settings_store_received(const volatile uint8_t *buf, int len)
 
 void settings_store_tick(uint32_t ms)
 {
-	if(rx_pending)
+	flash_tick();
+	if(rx_pending && flash_step == FLASH_IDLE)
 	{
 		eDsAction action = ds_command(&settings, rx_buf, rx_len, unlock_left_ms(ms) > 0);
 		rx_pending = 0;
 		if(action == DS_ACTION_SAVE)
-			ds_saved(&settings, flash_save(settings.active));
+			flash_save_start(settings.active);
 		status_pending = 1;
 	}
 	if(settings.active != applied) apply();
@@ -157,12 +186,13 @@ void settings_store_fill_status(uint8_t *buf)
 	uint32_t left = unlock_left_ms(millis());
 	uint32_t seconds = (left + 999) / 1000;
 	ds_fill_status(&settings, buf, seconds > 255 ? 255 : seconds, FW_BUILD_ID);
-	int interval = ble_get_conn_interval();
-	int mtu = ble_get_current_MTU();
-	buf[16] = (int8_t)ble_get_last_rssi();
+	int interval = ble_link_conn_interval_units();
+	int mtu = ble_link_mtu();
+	int octets = ble_link_max_tx_octets();
+	buf[16] = (int8_t)ble_link_rssi();
 	buf[17] = interval > 255 ? 255 : interval;
 	buf[18] = mtu > 255 ? 255 : mtu;
-	buf[19] = ble_get_max_tx_octets();
+	buf[19] = octets > 255 ? 255 : octets;
 }
 
 void settings_store_packet_sent(const uint8_t *packet)

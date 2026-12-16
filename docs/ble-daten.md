@@ -66,7 +66,7 @@ Fehlt der App ein 488-Hz-Paket, schreibt sie den Befehl `DS_CMD_RESEND` (5) mit 
 
 ## Funk-Diagnose (Pakettyp 10)
 
-Alle 2 s schickt die Firmware ein Paket vom Typ 10 (Format 2) mit Zählern seit dem Start: Verbindungs-Termine, Termine mit Paket vom Handy, davon mit CRC-Fehler, Wiederholungen des Handys, zum Senden entnommene und wegen vollem Puffer verworfene EKG-Pakete, nachgeforderte und nachgesendete Pakete, dazu der Rückstand im Puffer. Daran sieht man, wo EKG-Pakete verloren gehen. Die App schreibt die Änderungen ins Log. Format: `uECG_v5/data_packing.c` (`pack_link_stats`).
+Alle 2 s schickt die Firmware ein Paket vom Typ 10 mit Zählern seit dem Start. Die Firmware auf Nordics SoftDevice (Format 3) zählt: vom Handy bestätigte Benachrichtigungen, wegen voller Warteschlange abgelehnte, Verbindungsabbrüche, verlorene ADC-Werte (Datenbereit-Impuls ohne Lesen), zum Senden entnommene und wegen vollem Puffer verworfene EKG-Pakete, nachgeforderte und nachgesendete Pakete, dazu den Rückstand im Puffer und den Grund des letzten Abbruchs. Die Firmware auf `urf_lib` (Format 2) zählte stattdessen Verbindungs-Termine, Termine mit Paket vom Handy, CRC-Fehler und Wiederholungen des Handys. Daran sieht man, wo EKG-Pakete verloren gehen. Die App schreibt die Änderungen ins Log. Format: `uECG_v5/data_packing.c` (`pack_link_stats`).
 
 ## Firmware-Update aus der App
 

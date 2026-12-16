@@ -5,10 +5,8 @@ Main firmware sources live in `uECG_v5/`, with each hardware unit split into pai
 
 ## Build, Test, and Development Commands
 - `./build.sh` — starts the Podman toolchain image, runs `make clean && make` in `uECG_v5/`, and emits fresh HEX/BIN files into `uECG_v5/build/`.
-- `cd uECG_v5 && make` — uses the locally installed `arm-none-eabi-gcc` toolchain referenced in `urf_lib/nrf_usdk52/gcc/Makefile.posix`.
-- `./upload.sh` — flashes `build/uECG5.hex` through OpenOCD and an ST-Link probe; ensure the board is in bootloader mode.
-- `./scripts/fetch-nrf5-sdk.sh` — fetches the pinned nRF5 SDK 17.1.0 with SoftDevice S132 7.2.0 into `nrf5_sdk/` (gitignored, checked by SHA-256, never edited); needed by `Makefile.sd`.
-- `cd uECG_v5 && make -f Makefile.sd` (in the Podman image) — builds the firmware on the SoftDevice into `uECG_v5/build_sd/` (workspace `plans/NORDIC_BLE_STACK.md`; until Phase 2 it is the bring-up image `sd_bringup.c`).
+- `./scripts/fetch-nrf5-sdk.sh` — fetches the pinned nRF5 SDK 17.1.0 with SoftDevice S132 7.2.0 into `nrf5_sdk/` (gitignored, checked by SHA-256, never edited); the build needs it.
+- `cd uECG_v5 && make` (in the Podman image) — builds the application on SoftDevice S132 into `uECG_v5/build/uECG5_sd.*` (workspace `docs/adr/0011-nordic-softdevice-and-secure-dfu.md`, layout in `uECG_sd.ld`). It needs the SoftDevice and the Secure DFU bootloader on the chip; until Phase 4 of workspace `plans/NORDIC_BLE_STACK.md` no sensor has them, and `./upload.sh` still flashes the old image name.
 - `cd uECG_v5 && make test` — builds and runs the host tests (`uECG_v5/tests/`) with the host C compiler: the settings command parser and its flash record.
 Always confirm that `arm-none-eabi-gcc` matches the version expected by the SDK.
 

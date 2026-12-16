@@ -1,14 +1,19 @@
-PROJECT_NAME     := uECG5
-TARGETS          := uECG5
+# Firmware on Nordic's SoftDevice S132 (workspace docs/adr/0011-nordic-softdevice-and-secure-dfu.md).
+# The nRF5 SDK comes from ../scripts/fetch-nrf5-sdk.sh and is used unchanged.
+# The firmware on urf_lib and its bootloader are gone with Phase 2 of
+# workspace plans/NORDIC_BLE_STACK.md; the image is named uECG5_sd so that
+# nothing built for the old bootloader's layout can be mistaken for it.
+PROJECT_NAME     := uECG5_sd
+TARGETS          := uECG5_sd
 OUTPUT_DIRECTORY := build
 
-SDK_ROOT := ../urf_lib/nrf_usdk52
+SDK_ROOT := ../nrf5_sdk
 PROJ_DIR := .
+GNU_INSTALL_ROOT :=
 
-$(OUTPUT_DIRECTORY)/uECG5.out: \
-  LINKER_SCRIPT  := uECG_nrf52.ld
+$(OUTPUT_DIRECTORY)/uECG5_sd.out: \
+  LINKER_SCRIPT  := uECG_sd.ld
 
-# Source files common to all targets
 SRC_FILES += \
   $(PROJ_DIR)/main.c \
   $(PROJ_DIR)/mcp3911.c \
@@ -28,96 +33,61 @@ SRC_FILES += \
   $(PROJ_DIR)/imu_processor.c \
   $(PROJ_DIR)/radio_functions.c \
   $(PROJ_DIR)/spim_functions.c \
+  $(PROJ_DIR)/ble_link.c \
   $(PROJ_DIR)/../urf_lib/urf_timer.c \
-  $(PROJ_DIR)/../urf_lib/urf_radio.c \
-  $(PROJ_DIR)/../urf_lib/urf_star_protocol.c \
-  $(PROJ_DIR)/../urf_lib/urf_ble_peripheral.c \
-  $(PROJ_DIR)/../urf_lib/urf_ble_att_process.c \
-  $(PROJ_DIR)/../urf_lib/urf_ble_encryption.c \
-  $(PROJ_DIR)/../urf_lib/urf_ble_smp_process.c \
-  $(SDK_ROOT)/gcc/gcc_startup_nrf52.S \
-  $(SDK_ROOT)/system_nrf52.c \
+  $(SDK_ROOT)/modules/nrfx/mdk/gcc_startup_nrf52.S \
+  $(SDK_ROOT)/modules/nrfx/mdk/system_nrf52.c \
+  $(SDK_ROOT)/components/softdevice/common/nrf_sdh.c \
+  $(SDK_ROOT)/components/softdevice/common/nrf_sdh_ble.c \
+  $(SDK_ROOT)/components/softdevice/common/nrf_sdh_soc.c \
+  $(SDK_ROOT)/components/libraries/experimental_section_vars/nrf_section_iter.c \
+  $(SDK_ROOT)/components/libraries/util/app_error.c \
+  $(SDK_ROOT)/components/libraries/util/app_error_weak.c \
+  $(SDK_ROOT)/components/libraries/util/app_util_platform.c \
 
-# Include folders common to all targets
 INC_FOLDERS += \
   $(PROJ_DIR) \
+  $(PROJ_DIR)/sd \
   $(PROJ_DIR)/../urf_lib \
-  $(SDK_ROOT)/device \
-  $(SDK_ROOT)/cmsis/include \
-  $(SDK_ROOT) \
+  $(SDK_ROOT)/components \
+  $(SDK_ROOT)/components/softdevice/s132/headers \
+  $(SDK_ROOT)/components/softdevice/s132/headers/nrf52 \
+  $(SDK_ROOT)/components/softdevice/common \
+  $(SDK_ROOT)/components/libraries/util \
+  $(SDK_ROOT)/components/libraries/experimental_section_vars \
+  $(SDK_ROOT)/components/libraries/log \
+  $(SDK_ROOT)/components/libraries/log/src \
+  $(SDK_ROOT)/components/libraries/strerror \
+  $(SDK_ROOT)/components/toolchain/cmsis/include \
+  $(SDK_ROOT)/modules/nrfx \
+  $(SDK_ROOT)/modules/nrfx/mdk \
+  $(SDK_ROOT)/integration/nrfx \
 
-
-# Libraries common to all targets
-LIB_FILES += \
-
-# Optimization flags
-OPT = -O3 -Os
-# Uncomment the line below to enable link time optimization
-#OPT += -flto
-
-# C flags common to all targets
-CFLAGS += $(OPT)
-CFLAGS += -DBOARD_PCA10040
-CFLAGS += -DBSP_DEFINES_ONLY
-CFLAGS += -DCONFIG_GPIO_AS_PINRESET
-CFLAGS += -DNRF52
-#firmware build id, reported in the settings status (device_settings.h);
-#build.sh passes the commit, 0 marks a build from an unclean tree
-FW_BUILD_ID ?= 0
-CFLAGS += -DFW_BUILD_ID=0x$(FW_BUILD_ID)u
-CFLAGS += -DNRF52832_XXAA
-CFLAGS += -DNRF52_PAN_74
-CFLAGS += -mcpu=cortex-m4
-CFLAGS += -mthumb -mabi=aapcs
-CFLAGS +=  -Wall
-CFLAGS += -mfloat-abi=hard -mfpu=fpv4-sp-d16
-# keep every function in a separate section, this allows linker to discard unused ones
-CFLAGS += -ffunction-sections -fdata-sections -fcommon -fno-strict-aliasing
-CFLAGS += -fno-builtin -fshort-enums
-
-# C++ flags common to all targets
-CXXFLAGS += $(OPT)
-
-# Assembler flags common to all targets
-ASMFLAGS += -g3
-ASMFLAGS += -mcpu=cortex-m4
-ASMFLAGS += -mthumb -mabi=aapcs
-ASMFLAGS += -mfloat-abi=hard -mfpu=fpv4-sp-d16
-ASMFLAGS += -DBOARD_PCA10040
-ASMFLAGS += -DBSP_DEFINES_ONLY
-ASMFLAGS += -DCONFIG_GPIO_AS_PINRESET
-ASMFLAGS += -DNRF52
-ASMFLAGS += -DNRF52832_XXAA
-ASMFLAGS += -DNRF52_PAN_74
-# Heap: only newlib's stdio could allocate (sprintf into strings does not);
-# the 16 KB default left no room for the 488 Hz packet ring (ecg_stream.h)
-ASMFLAGS += -D__HEAP_SIZE=2048
-
-# Linker flags
-LDFLAGS += $(OPT)
-LDFLAGS += -mthumb -mabi=aapcs -L $(TEMPLATE_PATH) -T$(LINKER_SCRIPT)
-LDFLAGS += -mcpu=cortex-m4
-LDFLAGS += -mfloat-abi=hard -mfpu=fpv4-sp-d16
-# let linker dump unused sections
-LDFLAGS += -Wl,--gc-sections
-# use newlib in nano version
-LDFLAGS += --specs=nano.specs
-
-
-# Add standard libraries at the very end of the linker input, after all objects
-# that may need symbols provided by these libraries.
 LIB_FILES += -lc -lnosys -lm
 
+OPT = -Os -g3
+#firmware build id, reported in the settings status (device_settings.h)
+FW_BUILD_ID ?= 0
+CFLAGS += -DFW_BUILD_ID=0x$(FW_BUILD_ID)u
+COMMON_DEFS = -DNRF52 -DNRF52832_XXAA -DNRF52_PAN_74 -DS132 -DSOFTDEVICE_PRESENT \
+  -DNRF_SD_BLE_API_VERSION=7 -DFLOAT_ABI_HARD -DCONFIG_GPIO_AS_PINRESET
+CFLAGS += $(OPT) $(COMMON_DEFS)
+CFLAGS += -mcpu=cortex-m4 -mthumb -mabi=aapcs -mfloat-abi=hard -mfpu=fpv4-sp-d16
+CFLAGS += -Wall
+CFLAGS += -ffunction-sections -fdata-sections -fcommon -fno-strict-aliasing -fno-builtin -fshort-enums
+ASMFLAGS += -g3 $(COMMON_DEFS)
+ASMFLAGS += -mcpu=cortex-m4 -mthumb -mabi=aapcs -mfloat-abi=hard -mfpu=fpv4-sp-d16
+ASMFLAGS += -D__HEAP_SIZE=2048 -D__STACK_SIZE=8192
+LDFLAGS += $(OPT)
+LDFLAGS += -mthumb -mabi=aapcs -L$(SDK_ROOT)/modules/nrfx/mdk -T$(LINKER_SCRIPT)
+LDFLAGS += -mcpu=cortex-m4 -mfloat-abi=hard -mfpu=fpv4-sp-d16
+LDFLAGS += -Wl,--gc-sections --specs=nano.specs
 
 .PHONY: default
+default: uECG5_sd
 
-# Default target - first one defined
-default: uECG5
-
-TEMPLATE_PATH := $(SDK_ROOT)/gcc
-
+TEMPLATE_PATH := $(SDK_ROOT)/components/toolchain/gcc
 include $(TEMPLATE_PATH)/Makefile.common
-
 $(foreach target, $(TARGETS), $(call define_target, $(target)))
 
 # Host tests of the modules without hardware access, built with the build

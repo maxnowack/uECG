@@ -67,6 +67,7 @@ void start_leds_timer()
 	NRF_TIMER4->SHORTS = 0b10000; //clear on compare 4
 
 	NRF_TIMER4->INTENSET = 0b11111<<16; 
+	NVIC_SetPriority(TIMER4_IRQn, 6); //below the ADC and SPI; 0, 1 and 4 belong to the SoftDevice
 	NVIC_EnableIRQ(TIMER4_IRQn);
 
 	NRF_TIMER4->TASKS_START = 1;

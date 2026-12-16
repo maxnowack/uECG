@@ -3,10 +3,11 @@
 #include "board_config.h"
 #include "ecg_processor.h"
 #include "bmi160.h"
-#include "urf_ble_peripheral.h"
+#include "ble_link.h"
 #include "urf_timer.h"
 #include "settings_store.h"
 #include "ecg_stream.h"
+#include "mcp3911.h"
 
 uint8_t packet_id = 0;
 uint8_t data_packet[128];
@@ -559,25 +560,27 @@ enum
 	// until the stack has notified it (settings_store.c).
 	pack_settings = 8,
 	// 20 bytes, diagnostics for finding where ECG packets are lost: type,
-	// format (2), then the low 16 bits of these counters since start,
-	// big-endian, in this order: connection events, events with a packet from
-	// the phone, of those with a CRC error, repeated phone packets (answered
-	// with our last packet; ble_link_stats_t in urf_ble_peripheral.h), stream
-	// packets taken for sending, dropped from the full ring, packets the app
-	// asked for again, packets sent again (ecg_stream.h), then the stream
-	// backlog (8 bit, capped at 255). Every 10th side packet (2 s). Format 1
-	// was only in test firmware of 2026-12-16. Receivers
-	// that do not know type 10 ignore it.
+	// format (3), then the low 16 bits of these counters since start,
+	// big-endian, in this order: notifications the phone acknowledged,
+	// refused because the SoftDevice's queue was full, disconnects
+	// (ble_link_stats_t in ble_link.h), ADC samples lost because no read
+	// followed the data-ready pulse (mcp3911.c), stream packets taken for sending,
+	// dropped from the full ring, packets the app asked for again, packets
+	// sent again (ecg_stream.h), then the stream backlog (8 bit, capped at
+	// 255) and the HCI reason of the last disconnect. Every 10th side packet
+	// (2 s). Format 2 is the firmware on urf_lib (link-layer counters),
+	// format 1 was only in test firmware of 2026-12-16. Receivers that do
+	// not know type 10 ignore it.
 	pack_link_stats = 10
 };
 
 static int fill_link_stats_buf(uint8_t *buf)
 {
-	const ble_link_stats_t *s = ble_get_link_stats();
-	uint32_t v[8] = {s->events, s->rx, s->crc_err, s->old, ecg_stream_taken(),
+	const ble_link_stats_t *s = ble_link_stats();
+	uint32_t v[8] = {s->completed, s->queue_full, s->disconnects, mcp3911_missed(), ecg_stream_taken(),
 		ecg_stream_dropped(), ecg_stream_requests(), ecg_stream_resent()};
 	int pp = 0;
-	buf[pp++] = 2; // format
+	buf[pp++] = 3; // format
 	for(int n = 0; n < 8; n++)
 	{
 		buf[pp++] = v[n]>>8;
@@ -585,7 +588,8 @@ static int fill_link_stats_buf(uint8_t *buf)
 	}
 	int backlog = ecg_stream_backlog();
 	buf[pp++] = backlog > 255 ? 255 : backlog;
-	return pp; // 18
+	buf[pp++] = s->last_disconnect_reason;
+	return pp; // 19
 }
 
 int fill_beats_buf(uint8_t *buf)
@@ -718,7 +722,7 @@ int fill_hrv_buf(uint8_t *buf)
 
 int data_prepare_ble_conn()
 {
-	int our_mtu = ble_get_current_MTU();
+	int our_mtu = ble_link_mtu();
 //	if(our_mtu < 40)
 	if(1) //for now, use only short MTUs even if device supports more
 	{

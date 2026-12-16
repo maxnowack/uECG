@@ -401,8 +401,34 @@ void mcp_set_filter_mode(int use_filter)
 
 uint8_t mcp_rx_buf[16];
 
+//Data-ready pulses counted in hardware (PPI channel 6 into TIMER3 as a
+//counter) against the samples read: a pulse the read never followed is a
+//sample lost, e.g. while the SoftDevice's radio work held the data-ready
+//interrupt off for longer than a sample period (workspace
+//docs/adr/0011-nordic-softdevice-and-secure-dfu.md). Reported in packet type 10.
+static volatile uint32_t mcp_reads = 0;
+
+uint32_t mcp3911_missed(void)
+{
+	NRF_TIMER3->TASKS_CAPTURE[0] = 1;
+	return NRF_TIMER3->CC[0] - mcp_reads;
+}
+
+static void count_data_ready(void)
+{
+	NRF_TIMER3->MODE = TIMER_MODE_MODE_LowPowerCounter;
+	NRF_TIMER3->BITMODE = TIMER_BITMODE_BITMODE_32Bit;
+	NRF_TIMER3->TASKS_CLEAR = 1;
+	NRF_TIMER3->TASKS_START = 1;
+	mcp_reads = 0;
+	NRF_PPI->CH[6].EEP = (uint32_t)&NRF_GPIOTE->EVENTS_IN[0];
+	NRF_PPI->CH[6].TEP = (uint32_t)&NRF_TIMER3->TASKS_COUNT;
+	NRF_PPI->CHENSET = 1<<6;
+}
+
 void mcp_rx_cplt()
 {
+	mcp_reads++;
 	//both channels are read as signed 24-bit words. CH0 runs at gain MCP_ECG_PGA instead of the
 	//former 32 for more headroom against electrode/touch offsets, so it is rescaled to the old
 	//16-bit-at-gain-32 units: the app and all thresholds keep seeing the same numbers
@@ -487,7 +513,9 @@ void mcp3911_init(uint8_t pin_CS, uint8_t pin_INT)
 	mcp_start_clock();
 	
 	NRF_GPIOTE->CONFIG[0] = (0b10 << 16) | (pin_INT << 8) | 0b01; //HiToLow<<16 | PIN_NUM<<8 | EVENT
+	count_data_ready();
 	NRF_GPIOTE->INTENSET = 0b001; //interrupt channel 0
+	NVIC_SetPriority(GPIOTE_IRQn, 2); //the highest the SoftDevice leaves to the application
 	NVIC_EnableIRQ(GPIOTE_IRQn);
 	
 	return;

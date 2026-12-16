@@ -41,7 +41,7 @@ void spi_init()
 	NRF_SPIM0->CONFIG = 0b000; // 0bxx0 - SPI mode 0b00x - polarity, 0 - MSB first
 	NRF_SPIM0->ENABLE = 7;
 //	NVIC_EnableIRQ(SPI0_TWI0_IRQn);
-	NVIC_SetPriority(SPIM0_SPIS0_TWIM0_TWIS0_SPI0_TWI0_IRQn, 8); //transaction completed, no need to rush
+	NVIC_SetPriority(SPIM0_SPIS0_TWIM0_TWIS0_SPI0_TWI0_IRQn, 2); //same as the ADC's data-ready interrupt that starts it (8 wrapped to 0, which the SoftDevice owns)
 	NVIC_EnableIRQ(SPIM0_SPIS0_TWIM0_TWIS0_SPI0_TWI0_IRQn);
 }
 
