@@ -1163,11 +1163,24 @@ void ble_conn_irq(int is_address)
 			uprintf("need resend\n");
 #endif			
 		}
-		if(old_packet) //need to ignore it completely
+		if(old_packet && !(ble_tx_buffer_pre[0] & 0b11)) //nothing sent yet: ignore it
 		{
 			link_stats.old++;
 			NRF_RADIO->SHORTS &= ~(RADIO_SHORTS_DISABLED_TXEN_Msk);
 			return;
+		}
+		if(old_packet)
+		{
+			//The central repeats its packet because our answer did not reach it.
+			//Its payload was processed already; answer with our last packet again,
+			//unchanged (a central that has it drops the repeat by its SN). Staying
+			//silent left an unacknowledged notification behind, and the next new
+			//packet overwrote it: ECG packets were lost (counters, 2026-12-16).
+			link_stats.old++;
+			NRF_RADIO->SHORTS |= RADIO_SHORTS_DISABLED_TXEN_Msk;
+			for(int x = 0; x < ble_tx_buffer_pre[1]+3; x++)
+				ble_tx_buffer[x] = ble_tx_buffer_pre[x];
+			goto tx_encryption_part;
 		}
 		NRF_RADIO->SHORTS |= RADIO_SHORTS_DISABLED_TXEN_Msk; //if not an old packet, need to send something
 
