@@ -18,6 +18,25 @@
 #include "imu_processor.h"
 #include "ui.h"
 #include "settings_store.h"
+#include "device_settings.h"
+
+//Sleeps until the next event: an interrupt (ADC sample about every 1 ms,
+//SPI, radio, timers) or one that came since the last sleep. Everything the
+//main loop waits for is raised by an interrupt, so it only runs later by
+//the wake-up time, a few microseconds; the BLE link itself runs in the
+//radio and timer interrupts. Plan: workspace plans/DEVICE_POWER_AND_CONTROL.md, phase 3.
+static void sleep_until_event()
+{
+	//nRF52832 erratum 87: a pending FPU exception flag keeps the CPU awake
+	__set_FPSCR(__get_FPSCR() & ~0x9Fu);
+	(void)__get_FPSCR();
+	NVIC_ClearPendingIRQ(FPU_IRQn);
+	//the first WFE sleeps, or returns at once for an event that came while the
+	//loop ran; SEV + WFE then clear the event register for the next round
+	__WFE();
+	__SEV();
+	__WFE();
+}
 
 //openocd -f interface/stlink-v2.cfg -f target/nrf52.cfg
 //flash write_image erase _build/nrf52832_xxaa.hex
@@ -217,6 +236,11 @@ int main(void)
 				board_power_off();
 			}
 		}
+
+		//only while the ADC runs: its samples are the wake-up that keeps
+		//button, LED and radio sending on time (otherwise only once a second)
+		if(settings_feature(DS_PARAM_CPU_SLEEP) && mcp3911_is_ok())
+			sleep_until_event();
 	}
 
 }

@@ -44,9 +44,11 @@ In `recordings/<Datum_Uhrzeit>/` (nicht im Git):
 
 ## Einstellungen (Pakettyp 8)
 
-Firmware ab Dezember 2026 schickt alle 2 s und nach jedem Einstellungsbefehl ein Paket vom Typ 8 mit ihren Laufzeit-Einstellungen: welche Funktionen an sind (Gyroskop, Hautkanal, Status-Blinken), welche sie kennt, welche im Flash gespeichert sind, wie viele Sekunden sie noch Änderungen annimmt und das Ergebnis des letzten Befehls. Das Skript ignoriert dieses Paket.
+Firmware ab Dezember 2026 schickt alle 2 s und nach jedem Einstellungsbefehl ein Paket vom Typ 8 mit ihren Laufzeit-Einstellungen: welche Funktionen an sind (Gyroskop, Hautkanal, Status-Blinken, Prozessor-Schlaf), welche sie kennt, welche im Flash gespeichert sind, wie viele Sekunden sie noch Änderungen annimmt und das Ergebnis des letzten Befehls. Das Skript ignoriert dieses Paket.
 
 Geändert werden die Einstellungen in der App (Einstellungen → Sensor), über die Characteristic `4AC2927D-0469-BD24-286C-ECFBA5CA9000`. Der Sensor nimmt Änderungen nur in den 2 Minuten nach einem **kurzen Tastendruck** an. Eine Änderung gilt sofort; nach dem Ausschalten bleibt sie nur, wenn man sie in der App behält. Das Behalten schreibt eine Flash-Seite und unterbricht das EKG für etwa 85 ms.
+
+Den Prozessor-Schlaf erst ohne Behalten ausprobieren: Bricht die Verbindung ab, den Sensor aus- und wieder einschalten, dann läuft er wieder mit den gespeicherten Einstellungen.
 
 Das Byte-Format steht in `uECG_v5/device_settings.h`; die Tests dazu laufen mit `make test` in `uECG_v5/`.
 

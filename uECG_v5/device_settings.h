@@ -31,9 +31,11 @@
 #define DS_PARAM_GYRO		1 //gyroscope (LSM6DS3TR-C); off sends 0 rates
 #define DS_PARAM_SKIN		2 //MCP3911 channel 1, the "skin" value; off sends 0
 #define DS_PARAM_ALIVE_LED	3 //the "I'm on" flash every 4 s; the low-battery flash stays
+#define DS_PARAM_CPU_SLEEP	4 //CPU sleeps between interrupts (main.c); off by default until tested
 
 #define DS_FEATURE(param)	(1u << ((param) - 1))
-#define DS_FEATURES_SUPPORTED	(DS_FEATURE(DS_PARAM_GYRO) | DS_FEATURE(DS_PARAM_SKIN) | DS_FEATURE(DS_PARAM_ALIVE_LED))
+#define DS_FEATURES_SUPPORTED	(DS_FEATURE(DS_PARAM_GYRO) | DS_FEATURE(DS_PARAM_SKIN) | DS_FEATURE(DS_PARAM_ALIVE_LED) \
+								| DS_FEATURE(DS_PARAM_CPU_SLEEP))
 //gyroscope and skin channel off: nothing analyzes them (plans/DEVICE_POWER_AND_CONTROL.md)
 #define DS_FEATURES_DEFAULT		(DS_FEATURE(DS_PARAM_ALIVE_LED))
 

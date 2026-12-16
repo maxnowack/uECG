@@ -25,6 +25,7 @@ static void test_set_changes_active_only(void)
 	uint8_t off[] = {DS_PROTOCOL_VERSION, DS_CMD_SET, 8, DS_PARAM_ALIVE_LED, 0, 0};
 	CHECK(ds_command(&s, off, sizeof(off), 1) == DS_ACTION_APPLY);
 	CHECK(!(s.active & DS_FEATURE(DS_PARAM_ALIVE_LED)));
+	CHECK(!(DS_FEATURES_DEFAULT & DS_FEATURE(DS_PARAM_CPU_SLEEP))); //sleep only once switched on
 }
 
 static void test_save_and_reset(void)
@@ -74,7 +75,7 @@ static void test_refusals(void)
 	CHECK(ds_command(&s, command, sizeof(command), 1) == DS_ACTION_NONE);
 	CHECK(s.last_result == DS_ERR_COMMAND);
 
-	uint8_t params[] = {0, 4, 16, 17, 200, 255};
+	uint8_t params[] = {0, 5, 16, 17, 200, 255};
 	for(unsigned i = 0; i < sizeof(params); i++)
 	{
 		uint8_t p[] = {DS_PROTOCOL_VERSION, DS_CMD_SET, 1, params[i], 0, 1};
