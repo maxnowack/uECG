@@ -30,14 +30,30 @@
 #define NRF_SDH_BLE_GAP_EVENT_LENGTH 6 //7.5 ms of each connection event for this link
 #define NRF_SDH_BLE_GATT_MAX_MTU_SIZE 247
 #define NRF_SDH_BLE_GATTS_ATTR_TAB_SIZE 1408
-#define NRF_SDH_BLE_VS_UUID_COUNT 4
-#define NRF_SDH_BLE_SERVICE_CHANGED 0
+#define NRF_SDH_BLE_VS_UUID_COUNT 5 //the four uECG UUIDs and the DFU service's
+#define NRF_SDH_BLE_SERVICE_CHANGED 1 //the table changes with an update: tells a phone that cached it
 #define NRF_SDH_BLE_OBSERVER_PRIO_LEVELS 4
 #define NRF_SDH_BLE_STACK_OBSERVER_PRIO 0
 
 #define NRF_SDH_SOC_ENABLED 1
 #define NRF_SDH_SOC_OBSERVER_PRIO_LEVELS 2
 #define NRF_SDH_SOC_STACK_OBSERVER_PRIO 0
+
+//Buttonless DFU without bonds: the app writes "enter bootloader", the
+//sensor answers and restarts into the Secure DFU bootloader (ADR 0011)
+#define BLE_DFU_ENABLED 1
+#define NRF_DFU_BLE_BUTTONLESS_SUPPORTS_BONDS 0
+#define NRF_DFU_TRANSPORT_BLE 1
+#define BLE_DFU_BLE_OBSERVER_PRIO 2
+#define BLE_DFU_SOC_OBSERVER_PRIO 1
+#define NRF_PWR_MGMT_ENABLED 1
+#define NRF_PWR_MGMT_CONFIG_DEBUG_PIN_ENABLED 0
+#define NRF_PWR_MGMT_CONFIG_CPU_USAGE_MONITOR_ENABLED 0
+#define NRF_PWR_MGMT_CONFIG_STANDBY_TIMEOUT_ENABLED 0
+#define NRF_PWR_MGMT_CONFIG_FPU_SUPPORT_ENABLED 1
+#define NRF_PWR_MGMT_CONFIG_AUTO_SHUTDOWN_RETRY 0 //needs app_timer; no handler here refuses the shutdown
+#define NRF_PWR_MGMT_CONFIG_USE_SCHEDULER 0
+#define NRF_PWR_MGMT_CONFIG_HANDLER_PRIORITY_COUNT 3
 
 #define NRF_SECTION_ITER_ENABLED 1
 #define NRF_LOG_ENABLED 0

@@ -6,6 +6,10 @@
 #include "nrf_sdh_soc.h"
 #include "ble_gap.h"
 #include "ble_gatts.h"
+#include "ble_dfu.h"
+#include "nrf_pwr_mgmt.h"
+#include "nrf_power.h"
+#include "nrf_bootloader_info.h"
 #include "ecg_long.h"
 
 #define LINK_CONN_CFG_TAG	1
@@ -32,6 +36,7 @@ static volatile uint16_t max_tx_octets = 27;
 static volatile uint16_t conn_interval_units;
 static volatile int8_t rssi;
 static ble_link_stats_t stats;
+static volatile uint8_t entering_bootloader = 0; //no advertising after the app's disconnect
 
 //128-bit UUIDs as written above, most significant byte first
 static const char *uuid_service = "93375900-F229-8B49-B397-44B5899B8600";
@@ -165,7 +170,7 @@ static void on_ble_evt(ble_evt_t const *evt, void *context)
 		rssi = 0;
 		stats.disconnects++;
 		stats.last_disconnect_reason = evt->evt.gap_evt.params.disconnected.reason;
-		sd_ble_gap_adv_start(adv_handle, LINK_CONN_CFG_TAG);
+		if(!entering_bootloader) sd_ble_gap_adv_start(adv_handle, LINK_CONN_CFG_TAG);
 		break;
 	case BLE_GAP_EVT_CONN_PARAM_UPDATE:
 		conn_interval_units = evt->evt.gap_evt.params.conn_param_update.conn_params.max_conn_interval;
@@ -225,6 +230,35 @@ static void on_soc_evt(uint32_t evt, void *context)
 }
 NRF_SDH_SOC_OBSERVER(ble_link_soc_observer, 1, on_soc_evt, NULL);
 
+//Buttonless DFU (Nordic's service 0xFE59): the app asks the sensor to
+//restart into the Secure DFU bootloader, which then takes the update.
+static void on_dfu_evt(ble_dfu_buttonless_evt_type_t event)
+{
+	if(event == BLE_DFU_EVT_BOOTLOADER_ENTER_PREPARE)
+	{
+		entering_bootloader = 1;
+		if(conn_handle != BLE_CONN_HANDLE_INVALID)
+			sd_ble_gap_disconnect(conn_handle, BLE_HCI_REMOTE_USER_TERMINATED_CONNECTION);
+	}
+	if(event == BLE_DFU_EVT_BOOTLOADER_ENTER_FAILED) entering_bootloader = 0;
+}
+
+//the power management restarts into the bootloader once the SoftDevice is
+//off; the bootloader then skips the CRC of the application it just ran
+static void on_sdh_state(nrf_sdh_state_evt_t state, void *context)
+{
+	(void)context;
+	if(state == NRF_SDH_EVT_STATE_DISABLED)
+	{
+		nrf_power_gpregret2_set(BOOTLOADER_DFU_SKIP_CRC);
+		nrf_pwr_mgmt_shutdown(NRF_PWR_MGMT_SHUTDOWN_GOTO_SYSOFF);
+	}
+}
+NRF_SDH_STATE_OBSERVER(ble_link_state_observer, 0) =
+{
+	.handler = on_sdh_state,
+};
+
 //flags, the Heart Rate service and the complete name, as before
 static uint16_t build_adv_data(const char *name)
 {
@@ -246,7 +280,11 @@ static uint16_t build_adv_data(const char *name)
 
 uint32_t ble_link_init(const char *name)
 {
-	uint32_t err = nrf_sdh_enable_request();
+	uint32_t err = nrf_pwr_mgmt_init();
+	if(err) return err;
+	err = ble_dfu_buttonless_async_svci_init(); //before the SoftDevice: it talks to the bootloader
+	if(err) return err;
+	err = nrf_sdh_enable_request();
 	if(err) return err;
 	uint32_t ram_start = 0;
 	err = nrf_sdh_ble_default_cfg_set(LINK_CONN_CFG_TAG, &ram_start);
@@ -266,6 +304,9 @@ uint32_t ble_link_init(const char *name)
 	err = sd_ble_gap_appearance_set(BLE_APPEARANCE_GENERIC_HEART_RATE_SENSOR);
 	if(err) return err;
 	err = build_gatt();
+	if(err) return err;
+	ble_dfu_buttonless_init_t dfu = { .evt_handler = on_dfu_evt };
+	err = ble_dfu_buttonless_init(&dfu);
 	if(err) return err;
 
 	ble_gap_adv_data_t data = {
