@@ -18,13 +18,18 @@ Danach zeigt es **30 s lang jeden Herzschlag** als pinken Blitz. So sieht man gl
 
 ## Im Betrieb
 
-Alle 4 s blitzt die LED kurz und schwach:
+Solange keine App verbunden ist, blitzt die LED alle 4 s kurz und schwach:
 
-- **grün**: mit der App verbunden,
 - **blau**: wartet auf die App,
 - **zusätzlich rot** direkt danach: Akku unter 3,5 V, bald laden.
 
-Bleibt die LED länger als 4 s dunkel, ist das Gerät aus.
+Mit der App verbunden bleibt die LED dunkel; Verbindung und Akku zeigt die
+App. Grund: Liegt der Sensor nicht auf der Haut, koppelt jeder Blitz ins EKG
+ein und sieht dort wie ein Herzschlag aus (Workspace
+`plans/SENSOR_OFF_BODY.md`). Ob das Gerät an ist, zeigt ein kurzer Druck
+auf den Taster (unten).
+
+Bleibt die LED ohne Verbindung länger als 4 s dunkel, ist das Gerät aus.
 
 ## Taster kurz drücken: Status
 

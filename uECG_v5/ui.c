@@ -8,7 +8,7 @@
 #include "ble_link.h"
 
 
-#define UI_ALIVE_PERIOD_MS 4000  //"I'm on" flash interval
+#define UI_ALIVE_PERIOD_MS 4000  //"I'm on" flash interval, only while no app is connected
 #define UI_ALIVE_FLASH_MS 80
 #define UI_ALIVE_LEVEL 90        //dim, it repeats all the time
 #define UI_BEATS_SHOW_MS 30000   //heartbeat flashes after power-on and after a short press
@@ -98,11 +98,13 @@ void ui_tick(uint32_t ms)
 	{
 		alive_last = ms;
 		seq_clear(ms);
-		if(!settings_feature(DS_PARAM_ALIVE_LED))
-			; //switched off in the app; the low-battery flash below stays
-		else if(ble_link_connected())
-			seq_add(0, UI_ALIVE_LEVEL, 0, UI_ALIVE_FLASH_MS, 250);
-		else
+		//No flash while the app is connected: off the skin the electrodes float, and every
+		//flash couples into the ECG as a dip the analysis takes for a beat (a false 4 s
+		//pause each time, workspace plans/SENSOR_OFF_BODY.md). The app shows the
+		//connection and the battery meanwhile.
+		if(ble_link_connected())
+			return;
+		if(settings_feature(DS_PARAM_ALIVE_LED)) //switched off in the app: the low-battery flash below stays
 			seq_add(0, 0, UI_ALIVE_LEVEL + 60, UI_ALIVE_FLASH_MS, 250);
 		if(dev_state.battery_mv < UI_BATT_LOW_MV)
 			seq_add(UI_ALIVE_LEVEL + 60, 0, 0, UI_ALIVE_FLASH_MS, 0);
