@@ -1,7 +1,7 @@
 # Firmware on Nordic's SoftDevice S132 (workspace docs/adr/0011-nordic-softdevice-and-secure-dfu.md).
 # The nRF5 SDK comes from ../scripts/fetch-nrf5-sdk.sh and is used unchanged.
 # The firmware on urf_lib and its bootloader are gone with Phase 2 of
-# workspace plans/NORDIC_BLE_STACK.md; the image is named uECG5_sd so that
+# workspace plans/done/NORDIC_BLE_STACK.md; the image is named uECG5_sd so that
 # nothing built for the old bootloader's layout can be mistaken for it.
 PROJECT_NAME     := uECG5_sd
 TARGETS          := uECG5_sd

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Moves a uECG onto Nordic's stack by cable (ST-Link V2, OpenOCD), once per
-# sensor (workspace plans/NORDIC_BLE_STACK.md, phase 4):
+# sensor (workspace plans/done/NORDIC_BLE_STACK.md, phase 4):
 #   1. saves the whole flash and the UICR to flash_backup/ (gitignored),
 #   2. erases the chip,
 #   3. writes SoftDevice S132 7.2.0 and the Secure DFU bootloader.

@@ -177,7 +177,7 @@ Gebraucht wird der ST-Link nur noch für den Umstieg und als letzter Ausweg (z. 
 
 ### Umstieg auf Nordics Stack (einmal pro Sensor)
 
-Ab dem Umstieg (Workspace `plans/NORDIC_BLE_STACK.md`, ADR 0011) laufen auf dem Chip Nordics SoftDevice S132, der Secure-DFU-Bootloader aus `bootloader/` und die Firmware aus `uECG_v5/`. Danach kommen Updates nur noch aus der App, ohne Taster und ohne Kabel. Der Umstieg selbst braucht einmal den ST-Link:
+Ab dem Umstieg (Workspace `plans/done/NORDIC_BLE_STACK.md`, ADR 0011) laufen auf dem Chip Nordics SoftDevice S132, der Secure-DFU-Bootloader aus `bootloader/` und die Firmware aus `uECG_v5/`. Danach kommen Updates nur noch aus der App, ohne Taster und ohne Kabel. Der Umstieg selbst braucht einmal den ST-Link:
 
 1. Den ST-Link anschließen (SWDIO, SWCLK, GND, 3,3 V) und den Sensor einschalten.
 2. `scripts/flash-nordic-stack.sh` ausführen. Das Skript sichert zuerst den kompletten Flash und den UICR nach `flash_backup/` (Dateinamen mit Datum und Uhrzeit). Ist die Sicherung unvollständig, bricht es ab, bevor es etwas löscht. Dann löscht es den Chip und schreibt SoftDevice und Bootloader.
